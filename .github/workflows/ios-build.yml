@@ -12,6 +12,7 @@ on:
     paths:
       - 'ios/**'
       - 'js/**'
+      - 'auth/**'
       - 'css/**'
       - 'icons/**'
       - 'index.html'

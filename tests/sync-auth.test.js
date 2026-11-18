@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { authorizeConfig, makeIdentity, consumeCallback } = require('../js/sync-auth.js');
+const { nativeAdapters } = require('../js/sync-bootstrap.js');
 
 const config = { url: 'https://sample-project.supabase.co', publishableKey: 'sb_publishable_synthetic_key', webOrigin: 'https://budget.example.test' };
 const redirect = 'https://budget.example.test/auth/callback.html';
@@ -9,7 +10,7 @@ const memory = () => {
   return { getItem: (key) => records.get(key) ?? null, setItem: (key, value) => records.set(key, value), removeItem: (key) => records.delete(key), values: () => [...records.values()] };
 };
 const setup = (options = {}) => {
-  const sessionStore = memory(), callbackStore = memory(), calls = {};
+  const sessionStore = options.sessionStore || memory(), callbackStore = options.callbackStore || memory(), calls = {};
   let time = 1000, sequence = 0, nextOwner = 'verified-owner', check = async () => {};
   const platform = { location: config.webOrigin + '/#/settings', openSignIn: async (url) => { calls.opened = url; }, lock: async (_key, _timeout, fn) => fn(), sha256: true, random: () => `test-attempt-${++sequence}`, now: () => time, ...options.platform };
   const clientFactory = (url, _key, { auth }) => ({ auth: {
@@ -157,6 +158,45 @@ test('the bundled SDK performs S256 exchange with the originating tab verifier',
   assert.deepEqual(exchanged, { auth_code: 'local-code', code_verifier: exchanged.code_verifier });
   assert.equal(createHash('sha256').update(exchanged.code_verifier).digest('base64url'), authorized.searchParams.get('code_challenge'));
   assert.equal((await create().current()).owner, fixtureUser.id);
+});
+
+test('iPhone sign-in uses the native bridge and stores credentials only through Keychain', async () => {
+  const keychain = memory();
+  const starts = [];
+  const plugin = {
+    async openSignIn({ url }) { starts.push(new URL(url)); return { callbackUrl: 'ph.pesopath.app://auth/callback?code=local-code' }; },
+    async getItem({ key }) { return { value: keychain.getItem(key) }; },
+    async setItem({ key, value }) { keychain.setItem(key, value); },
+    async removeItem({ key }) { keychain.removeItem(key); },
+  };
+  const adapters = nativeAdapters({ getPlatform: () => 'ios', Plugins: { PesoPathAuth: plugin } });
+  const { create } = setup({ ...adapters, config: { nativeIOS: true }, platform: { ...adapters.platform, location: 'capacitor://localhost/' } });
+  assert.equal((await create().signIn()).owner, 'verified-owner');
+  assert.equal(starts[0].searchParams.get('redirect_to'), 'ph.pesopath.app://auth/callback');
+  assert.equal(starts[0].searchParams.get('code_challenge_method'), 's256');
+  assert(keychain.values().some((value) => value.includes('access:verified-owner')));
+  assert(!keychain.values().some((value) => value.includes('discard-') || value.includes('verifier')));
+});
+
+test('a cancelled or wrong-route native callback does not activate an account and can be retried', async () => {
+  const callbacks = [null, 'ph.pesopath.app://auth/incorrect?code=local-code', 'ph.pesopath.app://auth/callback?code=local-code'];
+  const { create, calls, callbackStore } = setup({ config: { nativeIOS: true }, platform: {
+    location: 'capacitor://localhost/', native: true, nativeIOS: true, openSignIn: async () => callbacks.shift(),
+  } });
+  const identity = create();
+  assert.equal(await identity.signIn(), null);
+  assert.deepEqual(callbackStore.values(), []);
+  await assert.rejects(identity.signIn());
+  assert.equal(calls.exchanged, undefined);
+  assert.deepEqual(callbackStore.values(), []);
+  assert.equal((await identity.signIn()).owner, 'verified-owner');
+});
+
+test('missing bridge, Android, and the wrong native location stay Guest-only', () => {
+  assert.equal(nativeAdapters({ getPlatform: () => 'ios', Plugins: {} }), null);
+  assert.equal(nativeAdapters({ getPlatform: () => 'android' }), null);
+  assert.equal(authorizeConfig({ ...config, nativeIOS: true }, { location: 'https://other.example.test', sha256: true, native: true, nativeIOS: true }), null);
+  assert.equal(authorizeConfig(config, { location: 'capacitor://localhost', sha256: true, native: true, nativeIOS: true }), null);
 });
 
 test('expired attempts are rejected and callback parameters are removed before exchange', async () => {

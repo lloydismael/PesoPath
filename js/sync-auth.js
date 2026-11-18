@@ -14,7 +14,12 @@ const SyncAuth = (() => {
       const upstream = new URL(config.url), location = new URL(platform.location), web = new URL(config.webOrigin);
       if (config.url !== upstream.origin || upstream.protocol !== 'https:' || !/^[a-z0-9-]+\.supabase\.co$/.test(upstream.hostname) || upstream.port) return null;
       if (config.webOrigin !== web.origin || web.protocol !== 'https:' || /(?:^|\.)github\.io$/i.test(web.hostname) || web.port) return null;
-      if (platform.native || location.origin !== web.origin || !['/', '/index.html', callbackPath].includes(location.pathname)) return null;
+      if (platform.native) {
+        if (!config.nativeIOS || !platform.nativeIOS || location.protocol !== 'capacitor:' || location.host !== 'localhost' ||
+            location.username || location.password || !['', '/', '/index.html'].includes(location.pathname)) return null;
+        return { url: upstream.origin, publishableKey: config.publishableKey, redirect: 'ph.pesopath.app://auth/callback' };
+      }
+      if (location.origin !== web.origin || !['/', '/index.html', callbackPath].includes(location.pathname)) return null;
       return { url: upstream.origin, publishableKey: config.publishableKey, redirect: web.origin + callbackPath };
     } catch { return null; }
   }
@@ -149,6 +154,11 @@ const SyncAuth = (() => {
       emit();
       return published;
     }
+    const clearPending = (pending) => attemptLock(async () => {
+      if (await callbackStore.getItem(attemptKey) !== pending) return;
+      await callbackStore.removeItem(attemptKey);
+      await callbackStore.removeItem(verifierKey);
+    });
     let opening = false;
     async function open(owner) {
       if (opening) return null;
@@ -168,13 +178,11 @@ const SyncAuth = (() => {
           await callbackStore.setItem(attemptKey, pending);
         });
         const callback = await platform.openSignIn(url.href);
-        return callback ? await finishCallback(callback) : null;
+        if (callback) return await finishCallback(callback);
+        if (platform.native) await clearPending(pending);
+        return null;
       } catch (error) {
-        if (pending) await attemptLock(async () => {
-          if (await callbackStore.getItem(attemptKey) !== pending) return;
-          await callbackStore.removeItem(attemptKey);
-          await callbackStore.removeItem(verifierKey);
-        });
+        if (pending) await clearPending(pending);
         throw error;
       } finally { opening = false; }
     }

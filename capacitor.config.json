@@ -2,6 +2,9 @@
   "appId": "ph.pesopath.app",
   "appName": "PesoPath",
   "webDir": "dist",
+  "ios": {
+    "loggingBehavior": "none"
+  },
   "android": {
     "allowMixedContent": false
   },

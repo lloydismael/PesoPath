@@ -27,7 +27,9 @@ The Supabase project owner must apply the migrations, enable Google OAuth privat
 
 After staging proves fresh Google confirmation and server-side cascade, `PESOPATH_SYNC_ALLOW_DELETION=1` enables the deletion button. It removes the PesoPath account, its active cloud records and local changes on the initiating device—not the Google account or Guest budget. Other offline devices and provider backups can retain copies; verify backup retention for the chosen plan. Sync is not end-to-end encrypted, and the device PIN is only a local screen lock.
 
-`npm test`, `npm run test:sync-db`, and `npm run test:ui -- sync sync-storage pwa` use synthetic fixtures; they do not verify managed Supabase Auth/PostgREST, concurrent server sessions, or an installed Safari Home Screen PWA. Use only synthetic budgets for staging verification and do not enable live sync before those checks pass.
+For a dedicated iPhone staging build, also set `PESOPATH_SYNC_NATIVE_IOS=1` before `npm run ios:sync` and allow `ph.pesopath.app://auth/callback` in Supabase. Rebuild with Xcode and sign that build. The iPhone adapter uses the system authentication session and device-only Keychain storage. A web-asset repack of an older IPA cannot add the native bridge.
+
+`npm test`, `npm run test:sync-db`, and `npm run test:ui -- sync sync-storage pwa` use synthetic fixtures. Before enabling live sync, test with synthetic records on managed Supabase (including concurrent sessions and deletion), a signed physical iPhone (consent, cancel/retry, app restart, reconnect and deletion), and an installed Safari Home Screen PWA (same-context callback and offline reconnect). A successful Safari browser sign-in does not verify the installed PWA.
 
 ## Appearance
 

@@ -1,4 +1,19 @@
 const PesoPathSignIn = (() => {
+  function nativeAdapters(capacitor) {
+    const plugin = capacitor?.Plugins?.PesoPathAuth;
+    if (capacitor?.getPlatform?.() !== 'ios' || !plugin || ['openSignIn', 'getItem', 'setItem', 'removeItem'].some((key) => typeof plugin[key] !== 'function')) return null;
+    const store = {
+      getItem: async (key) => (await plugin.getItem({ key })).value ?? null,
+      setItem: (key, value) => plugin.setItem({ key, value }),
+      removeItem: (key) => plugin.removeItem({ key }),
+    };
+    return { sessionStore: store, callbackStore: store, platform: { native: true, nativeIOS: true,
+      async openSignIn(url) {
+        try { return (await plugin.openSignIn({ url })).callbackUrl; }
+        catch (error) { if (error.code === 'cancelled') return null; throw error; }
+      },
+    } };
+  }
   function makePlatform() {
     return {
       location: location.href,
@@ -18,7 +33,10 @@ const PesoPathSignIn = (() => {
     };
   }
   async function load() {
-    const platform = makePlatform();
+    const base = makePlatform();
+    const native = base.native ? nativeAdapters(window.Capacitor) : null;
+    if (base.native && !native) return null;
+    const platform = { ...base, ...native?.platform };
     if (!SyncAuth.authorizeConfig(PesoPathSyncConfig, platform)) return null;
     if (!window.PesoPathSupabase) await new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -28,13 +46,21 @@ const PesoPathSignIn = (() => {
       document.head.appendChild(script);
     });
     if (!window.PesoPathSupabase) return null;
-    return SyncAuth.makeIdentity({ clientFactory: window.PesoPathSupabase.createClient, config: PesoPathSyncConfig, platform,
-      sessionStore: localStorage, callbackStore: sessionStorage });
+    const stores = native || { sessionStore: localStorage, callbackStore: sessionStorage };
+    if (native) {
+      await stores.sessionStore.getItem('pesopath:auth:generation');
+      await stores.callbackStore.removeItem('pesopath:auth:attempt');
+      await stores.callbackStore.removeItem('pesopath:auth:v1-code-verifier');
+    }
+    return SyncAuth.makeIdentity({ clientFactory: window.PesoPathSupabase.createClient, config: PesoPathSyncConfig,
+      sessionStore: stores.sessionStore, callbackStore: stores.callbackStore, platform });
   }
-  return { load };
+  return { load, nativeAdapters };
 })();
 
-if (window.PesoPath) {
+if (typeof module !== 'undefined') module.exports = PesoPathSignIn;
+
+if (typeof window !== 'undefined' && window.PesoPath) {
   if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.()) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
