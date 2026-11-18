@@ -20,6 +20,7 @@
   };
   const ROUTE_ORDER = Object.keys(ROUTES);
   const BOTTOM = { dashboard: 'Home', transactions: 'Activity', debts: 'Debts', installments: 'Plans', more: 'More' };
+  const BOTTOM_ORDER = Object.keys(BOTTOM);
   const NAV_ICONS = {
     dashboard: '<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6"/>',
     transactions: '<path d="M5 4h14v16l-2.5-1.5L14 20l-2-1.5L9.5 20 7 18.5 5 20V4ZM8 8h8M8 12h8"/>',
@@ -113,13 +114,14 @@
   function mountNavigation() {
     $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, label]) =>
       `<a class="nav-link" href="#/${k}">${navIcon(k)}${label}${k === 'installments' ? ' <span class="badge bad" id="navLateCount" style="margin-left:auto" hidden></span>' : ''}</a>`).join('');
-    $('#bottomNav').innerHTML = Object.entries(BOTTOM).map(([k, label]) => {
-      const name = label === ROUTES[k] ? '' : ` aria-label="${label}, ${ROUTES[k]}"`;
+    $('#bottomNav').innerHTML = '<span class="nav-selection" aria-hidden="true"></span>' + BOTTOM_ORDER.map((k) => {
+      const label = BOTTOM[k], name = label === ROUTES[k] ? '' : ` aria-label="${label}, ${ROUTES[k]}"`;
       return `<a href="#/${k}"${name}>${navIcon(k)}<span>${label}</span></a>`;
     }).join('');
   }
   function syncNavigation(r) {
     const bottomRoute = Object.prototype.hasOwnProperty.call(BOTTOM, r) ? r : 'more';
+    $('#bottomNav').style.setProperty('--nav-slot', BOTTOM_ORDER.indexOf(bottomRoute));
     for (const [selector, selected] of [['#nav a', r], ['#bottomNav a', bottomRoute]]) {
       document.querySelectorAll(selector).forEach((link) => {
         const active = link.hash === `#/${selected}`;

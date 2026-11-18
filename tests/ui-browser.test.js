@@ -25,7 +25,7 @@ async function main() {
   const portFile = path.join(profile, 'DevToolsActivePort');
   let serveLegacy = false, offline = false, downloadResponse = 'available';
   const downloadRequests = [];
-  const previousVersion = '1.2.5', currentVersion = '1.2.6';
+  const previousVersion = '1.2.6', currentVersion = '1.2.7';
   const legacyWorker = `
     const CACHE = 'pesopath-${previousVersion}';
     self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=${previousVersion}', './js/ui.js?v=${previousVersion}'])).then(() => self.skipWaiting())));
@@ -394,6 +394,90 @@ async function main() {
       const enlarged = await evaluate(measure);
       assert(enlarged.every((tab) => tab.fits && tab.right <= 320), 'enlarged labels must remain in their tap targets');
       assert(['width', 'height', 'iconTop'].every((key) => spread(enlarged, key) <= 1), 'enlarged text must not shift tab icons');
+    });
+    test('portrait', 'one bottom indicator tracks fast navigation, history, and motion preferences', async () => {
+      const motion = (value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+      const inspect = `() => {
+        const nav = document.querySelector('#bottomNav');
+        const pill = nav.querySelector('[aria-hidden="true"]:not(svg)');
+        const tab = nav.querySelector('[aria-current="page"]');
+        const selection = pill.getBoundingClientRect(), target = tab.getBoundingClientRect();
+        return { route: document.querySelector('#view').dataset.route, tab: tab.hash, focused: document.activeElement === tab,
+          aligned: Math.abs(selection.left - target.left) < 1 && Math.abs(selection.width - target.width) < 1,
+          moving: pill.getAnimations().filter((a) => a.transitionProperty === 'transform').length };
+      }`;
+      const state = () => evaluate(`(${inspect})()`);
+      const settle = () => evaluate(`(async () => {
+        const pill = document.querySelector('#bottomNav [aria-hidden="true"]:not(svg)');
+        await Promise.allSettled(pill.getAnimations().map((a) => a.finished));
+        return (${inspect})();
+      })()`);
+      const when = async (predicate) => {
+        for (let i = 0; i < 50 && !await evaluate(predicate); i++) await wait(20);
+        assert(await evaluate(predicate), predicate);
+      };
+      await motion('no-preference');
+      try {
+        await navigate('ios');
+        assert.strictEqual(await evaluate(`document.querySelectorAll('#bottomNav > [aria-hidden="true"]').length`), 1, 'the nav must have one decorative moving selection');
+        assert((await state()).aligned);
+        const go = `async (name, focus) => {
+          await new Promise((resolve) => {
+            window.addEventListener('hashchange', resolve, { once: true });
+            const link = document.querySelector('#bottomNav a[href="#/' + name + '"]');
+            if (focus) link.focus();
+            link.click();
+          });
+          return (${inspect})();
+        }`;
+        const change = await evaluate(`(async () => {
+          const plans = await (${go})('installments');
+          const activity = await (${go})('transactions', true);
+          return { plans, activity };
+        })()`);
+        assert.deepStrictEqual([change.plans.route, change.plans.moving], ['installments', 1]);
+        assert.deepStrictEqual([change.activity.route, change.activity.moving, change.activity.focused], ['transactions', 1, true]);
+        assert((await settle()).aligned, 'the indicator must settle on Activity');
+        await evaluate(`history.back()`);
+        await when(`document.querySelector('#view').dataset.route === 'installments'`);
+        assert((await settle()).aligned, 'back navigation must move the indicator');
+        await evaluate(`history.forward()`);
+        await when(`document.querySelector('#view').dataset.route === 'transactions'`);
+        assert((await settle()).aligned, 'forward navigation must move the indicator');
+        await route('more'); await settle(); await route('settings');
+        assert.deepStrictEqual(await state(), { route: 'settings', tab: '#/more', focused: false, aligned: true, moving: 0 });
+        const appReduced = await evaluate(`(async () => {
+          await (${go})('dashboard');
+          await new Promise((resolve) => {
+            window.addEventListener('hashchange', resolve, { once: true });
+            location.hash = '#/settings';
+          });
+          document.querySelector('#settingsReduceMotion').click();
+          return (${inspect})();
+        })()`);
+        assert(appReduced.aligned && appReduced.moving === 0, 'app Reduce Motion must snap to the current tab');
+        await evaluate(`document.querySelector('#settingsReduceMotion').click()`);
+        await motion('reduce');
+        await when(`document.documentElement.dataset.reduceMotion === 'true'`);
+        const osReduced = await evaluate(`(${go})('dashboard')`);
+        assert(osReduced.aligned && osReduced.moving === 0, 'system Reduce Motion must snap to the current tab');
+        await send('Emulation.setDeviceMetricsOverride', { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
+        assert((await state()).aligned, 'the indicator must stay aligned after rotation');
+        await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+        const current = '#bottomNav [aria-current="page"]';
+        const outline = await evaluate(`(() => {
+          document.querySelector('${current}').nextElementSibling.focus();
+          return getComputedStyle(document.querySelector('${current}')).outline;
+        })()`);
+        assert.doesNotMatch(outline, /none/, 'forced colors must keep a visible current-tab indicator');
+        await key('Tab', true);
+        const focused = await evaluate(`(() => {
+          const current = document.querySelector('${current}');
+          return { visible: current.matches(':focus-visible'), outline: getComputedStyle(current).outline };
+        })()`);
+        assert(focused.visible, 'Shift+Tab must focus the current tab');
+        assert.notStrictEqual(focused.outline, outline, 'the current tab must still have a distinct keyboard focus ring');
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
     });
     test('portrait', 'debt records fit without horizontal scrolling and keep their actions', async () => {
       await navigate('ios');
@@ -775,6 +859,56 @@ async function main() {
       for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value === 'solid'`); i++) await wait(40);
       assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value`), 'solid');
     });
+    test('display', 'glass reflects the backdrop and selected accent in both modes', async () => {
+      await navigate('ios');
+      await route('settings');
+      await evaluate(`(() => {
+        document.querySelector('#settingsReduceMotion').click();
+        const backdrop = document.createElement('div'); backdrop.id = 'testGlassBackdrop';
+        backdrop.style.cssText = 'position:fixed;inset:0;z-index:44;pointer-events:none';
+        document.body.append(backdrop);
+      })()`);
+      const backdrop = (color) => evaluate(`document.querySelector('#testGlassBackdrop').style.backgroundColor = '${color}'`);
+      const chooseSurface = (value) => evaluate(`(() => {
+        const select = document.querySelector('#settingsSurfaceStyle'); select.value = '${value}';
+        select.dispatchEvent(new Event('change'));
+      })()`);
+      const sample = async () => {
+        const clip = await evaluate(`(() => {
+          const rect = document.querySelector('#bottomNav').getBoundingClientRect();
+          return { x: Math.round(rect.left + rect.width * .5), y: Math.round(rect.top + 6), width: 1, height: 1, scale: 1 };
+        })()`);
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+        return evaluate(`(async () => {
+          const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+          const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+        })()`);
+      };
+      const material = () => evaluate(`(() => {
+        const { backgroundColor, backgroundImage } = getComputedStyle(document.querySelector('#bottomNav'));
+        return { base: backgroundColor, reflection: backgroundImage };
+      })()`);
+      for (const mode of ['light', 'dark']) {
+        if (mode === 'dark') await evaluate(`document.querySelector('#settingsThemeBtn').click()`);
+        await chooseSurface('glass');
+        await backdrop('rgb(255, 93, 23)'); const warm = await sample();
+        await backdrop('rgb(28, 140, 255)'); const cool = await sample();
+        assert(warm[0] - cool[0] >= 30 && cool[2] - warm[2] >= 30, `${mode}: Glass must visibly pick up each backdrop (${warm} vs ${cool})`);
+        await evaluate(`document.querySelector('[data-accent-choice="cobalt"]').click()`);
+        const cobalt = await material();
+        await evaluate(`document.querySelector('[data-accent-choice="iris"]').click()`);
+        const iris = await material();
+        const channels = cobalt.base.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
+        assert(Math.max(...channels) - Math.min(...channels) <= 5, `${mode}: Glass base should be neutral (${cobalt.base})`);
+        assert.strictEqual(cobalt.base, iris.base, `${mode}: accents do not recolor the base`);
+        assert.notStrictEqual(cobalt.reflection, iris.reflection, `${mode}: Glass should reflect the selected accent`);
+        await chooseSurface('solid'); const solidCool = await sample();
+        await backdrop('rgb(255, 93, 23)'); const solidWarm = await sample();
+        assert.deepStrictEqual(solidCool, solidWarm, `${mode}: Solid must block the backdrop`);
+      }
+    });
     test('display', 'palettes and accents stay independent on iOS without clearing Settings', async () => {
       await navigate('ios');
       await route('settings');
@@ -802,10 +936,10 @@ async function main() {
             const meta = $('meta[name="theme-color"]').content;
             const accents = ['default', 'jade', 'iris', 'cobalt'].map((key) => {
               const button = choose('accent', key); button.focus(); button.click();
-              const primary = css($('#quickAdd')), selected = css(button);
+              const primary = css($('#quickAdd')), selected = css(button), selection = css($('#bottomNav .nav-selection'));
               return { key, changed: active.color !== initial, focused: document.activeElement === button,
                 selected: button.getAttribute('aria-pressed') === 'true', semantic: status === semantic(),
-                contrast: Math.min(contrast(primary.color, primary.backgroundColor), contrast(active.color, active.backgroundColor),
+                contrast: Math.min(contrast(primary.color, primary.backgroundColor), contrast(active.color, selection.backgroundColor),
                   contrast(selected.color, selected.backgroundColor)) };
             });
             themes.push({ mode, palette, bg: app.backgroundColor, panel: card.backgroundColor, glass: css($('#bottomNav')).backgroundColor,
@@ -821,7 +955,7 @@ async function main() {
       assert(result.fits, 'Appearance fits a 320 px viewport');
       assert.strictEqual(new Set(result.themes.map((t) => t.bg)).size, 8);
       assert.strictEqual(new Set(result.themes.map((t) => t.panel)).size, 8);
-      assert.strictEqual(new Set(result.themes.map((t) => t.glass)).size, 8);
+      assert.strictEqual(new Set(result.themes.map((t) => t.glass)).size, 2, 'Glass uses a neutral base for each mode, not a fixed palette tint');
       assert.strictEqual(result.themes.find((t) => t.mode === 'dark' && t.palette === 'classic').bg, 'rgb(0, 0, 0)');
       for (const t of result.themes) {
         assert(t.matchesMeta && t.selected && t.opaque, JSON.stringify(t));

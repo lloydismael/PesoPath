@@ -21,9 +21,9 @@ Debt balances, due dates, and actions appear together on each card. Open **View 
 
 In **Settings → Appearance**, choose **Classic**, **Lagoon**, **Ember**, or **Orchid**. Each palette has Light and Dark modes; Classic Dark keeps the pure OLED Black background. Keep the palette’s default accent or choose **Jade**, **Cobalt**, or **Iris**. Appearance preferences are saved on the device and included in JSON backups.
 
-**Surface style** offers **Auto**, **Glass**, or **Solid**. Glass is an iOS-inspired web effect for navigation and controls, not native Liquid Glass. Financial cards stay opaque. Auto and Glass fall back to Solid when blur is unsupported, Reduce Transparency is enabled, or forced colors are active.
+**Surface style** offers **Auto**, **Glass**, or **Solid**. Glass picks up colors from the content behind navigation and controls, with a subtle reflection from the selected accent. It is an iOS-inspired web effect, not native Liquid Glass. Financial cards stay opaque. Auto and Glass fall back to Solid when blur is unsupported, Reduce Transparency is enabled, or forced colors are active.
 
-Pages glide in, and switching mode or showing and hiding amounts animates the controls. **Hide amounts** masks values immediately. Enable **Reduce motion** to turn off transitions; the app also respects the operating system’s setting.
+The bottom tab highlight glides to the current tab without delaying navigation. Pages glide in, and switching mode or showing and hiding amounts animates the controls. **Hide amounts** masks values immediately. Enable **Reduce motion** to turn off transitions; the app also respects the operating system’s setting.
 
 ### Press F5 to run & debug
 `.vscode/launch.json` is pre-configured, so you can just:
