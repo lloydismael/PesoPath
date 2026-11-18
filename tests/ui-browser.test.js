@@ -643,18 +643,26 @@ async function main() {
         select.value = 'glass'; select.dispatchEvent(new Event('change')); return true;
       })()`;
       assert(await evaluate(chooseGlass), 'Appearance must offer Glass');
+      await evaluate(`document.querySelector('#settingsForm [name="name"]').value = 'Unsaved draft'`);
       const surface = () => evaluate(`document.documentElement.dataset.surface`);
-      const apply = async (features) => { await send('Emulation.setEmulatedMedia', { features }); await wait(75); };
+      const apply = async (features, expected, label) => {
+        await send('Emulation.setEmulatedMedia', { features });
+        let actual;
+        for (let i = 0; i < 50; i++) {
+          actual = await surface();
+          if (actual === expected) return;
+          await wait(25);
+        }
+        assert.strictEqual(actual, expected, label);
+      };
       try {
-        const initial = await surface();
-        await apply([{ name: 'prefers-reduced-transparency', value: 'reduce' }]);
-        const reduced = await surface();
+        assert.strictEqual(await surface(), 'glass', 'Glass should be active initially');
+        await apply([{ name: 'prefers-reduced-transparency', value: 'reduce' }], 'solid', 'Reduced transparency should force Solid');
         assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
-        await apply([]);
-        assert.deepStrictEqual([initial, reduced, await surface()], ['glass', 'solid', 'glass']);
-        await apply([{ name: 'forced-colors', value: 'active' }]);
-        assert.strictEqual(await surface(), 'solid');
-        await apply([]);
+        await apply([], 'glass', 'Turning off reduced transparency should restore Glass');
+        assert.strictEqual(await evaluate(`document.querySelector('#settingsForm [name="name"]').value`), 'Unsaved draft');
+        await apply([{ name: 'forced-colors', value: 'active' }], 'solid', 'Forced colors should force Solid');
+        await apply([], 'glass', 'Turning off forced colors should restore Glass');
         await evaluate(`(() => {
           const supports = CSS.supports.bind(CSS);
           CSS.supports = (...args) => args.join(' ').includes('backdrop-filter') ? false : supports(...args);
@@ -663,7 +671,7 @@ async function main() {
         assert.strictEqual(await surface(), 'solid');
         assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
         assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle').value`), 'glass');
-      } finally { await apply([]); }
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
     });
     test('display', 'synthetic backup and restore still round-trip the original data', async () => {
       await navigate('web');
