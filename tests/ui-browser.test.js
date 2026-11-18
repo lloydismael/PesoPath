@@ -1270,6 +1270,28 @@ async function main() {
       }
       downloadResponse = 'available';
     });
+    test('sync-storage', 'IndexedDB rolls back budget and queue together and fences an old workspace', async () => {
+      await navigate('browser');
+      await evaluate(`new Promise((resolve, reject) => {
+        const script = document.createElement('script'); script.src = 'js/sync-cache.js';
+        script.onload = resolve; script.onerror = () => reject(new Error('Missing sync cache')); document.head.appendChild(script);
+      })`);
+      const result = await evaluate(`(async () => {
+        const cache = await SyncCache.openSyncCache(indexedDB);
+        const a = await cache.activate('ownerA');
+        await cache.commit('ownerA', a.epoch, (j) => { j.records.push({ kind: 'budgets', id: 'food', data: 100 }); });
+        try { await cache.commit('ownerA', a.epoch, (j) => { j.records[0].data = 999; j.pending.push({ id: 'partial' }); throw new Error('cancel'); }); } catch {}
+        const after = await cache.read('ownerA', a.epoch);
+        const b = await cache.activate('ownerB');
+        const isolated = (await cache.read('ownerB', b.epoch)).records.length === 0;
+        let oldCommitDenied = false;
+        try { await cache.commit('ownerA', a.epoch, (j) => { j.records = []; }); } catch (err) { oldCommitDenied = err.code === 'workspace'; }
+        await cache.forget('ownerB', b.epoch);
+        const next = await cache.activate('ownerA');
+        return { value: after.records[0].data, pending: after.pending.length, isolated, oldCommitDenied, retained: (await cache.read('ownerA', next.epoch)).records[0].data };
+      })()`);
+      assert.deepStrictEqual(result, { value: 100, pending: 0, isolated: true, oldCommitDenied: true, retained: 100 });
+    });
     test('pwa', 'the first upgrade loads current assets and remains usable offline', async () => {
       serveLegacy = true;
       const base = `http://127.0.0.1:${server.address().port}/`;
