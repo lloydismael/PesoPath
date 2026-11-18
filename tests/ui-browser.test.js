@@ -1270,6 +1270,146 @@ async function main() {
       }
       downloadResponse = 'available';
     });
+    test('sync', 'opt-in cloud workspace preserves Guest and atomically queues a debt payment', async () => {
+      await navigate('browser');
+      await evaluate(`(async () => {
+        window.loadSync = async (doc) => {
+          for (const module of ['sync-data', 'sync-engine', 'sync-cache', 'account-sync']) await new Promise((resolve, reject) => {
+            const script = doc.createElement('script'); script.src = 'js/' + module + '.js'; script.onload = resolve;
+            script.onerror = () => reject(new Error('Missing ' + module)); doc.head.appendChild(script);
+          });
+        };
+        await loadSync(document);
+        PesoPath.Store.reset('empty');
+        PesoPath.Store.get().settings.monthlyIncome = 1234;
+        PesoPath.Store.get().settings.privacy = true;
+        PesoPath.Store.save();
+        const source = PesoPath.Store.get();
+        const loan = { id: 'loan', name: 'Sample loan', type: 'personal_loan', balance: 1000, apr: 0, minPayment: 100, dueDay: 5 };
+        const cloud = SyncData.projectBudget({ ...source, debts: [loan], bills: [{ id: 'utility', name: 'Water', amount: 30, accountId: 'cash', dueDay: 18 }], accounts: [{ id: 'cash', name: 'Cloud Cash', opening: 3000, type: 'cash' }], settings: { ...source.settings, monthlyIncome: 4321 } });
+        const history = [{ rev: 1, records: cloud.map((r) => ({ ...r, rev: 1 })) }];
+        window.testSync = { uploaded: 0, bootstraps: 0, applied: [], guestBefore: localStorage.getItem('pesopath:v1'), history, offline: false };
+        let signedIn = false;
+        const identity = {
+          async current() { return signedIn ? { owner: 'sync-test', email: 'sample@example.test' } : null; },
+          async signIn() { signedIn = true; return this.current(); }, async signOut() { signedIn = false; }, onChange() {},
+        };
+        const transport = {
+          async bootstrap() { testSync.bootstraps++; return { hasWorkspace: true, revision: history.length }; },
+          async create() { testSync.uploaded++; throw new Error('No create expected'); },
+          async pull(after, through = history.length) { if (testSync.offline) throw Object.assign(new Error('Offline'), { code: 'network' }); return { batches: history.slice(after, through), hasMore: false }; },
+          async apply(batch) {
+            if (testSync.offline) throw Object.assign(new Error('Offline'), { code: 'network' });
+            testSync.applied.push(batch);
+            const rev = history.length + 1;
+            history.push({ rev, records: batch.changes.map(({ expectedRev, ...r }) => ({ ...r, rev })) });
+            return { id: batch.id, rev };
+          },
+        };
+        window.accountTestOptions = { identity, transportFor: () => transport, cache: await SyncCache.openSyncCache(indexedDB) };
+        await PesoPath.enableAccountSync(accountTestOptions);
+      })()`);
+      await route('settings');
+      const until = async (expression) => { for (let i = 0; i < 80; i++) { if (await evaluate(expression)) return; await wait(25); } throw new Error('Timed out waiting for ' + expression); };
+      assert.equal(await evaluate(`testSync.bootstraps`), 0);
+      await evaluate(`document.querySelector('[data-action="syncSignIn"]').click()`);
+      await until(`!!document.querySelector('[data-action="syncOpen"]')`);
+      assert.equal(await evaluate(`PesoPath.Store.get().settings.monthlyIncome`), 1234);
+      assert.equal(await evaluate(`testSync.uploaded`), 0);
+      await evaluate(`document.querySelector('[data-action="syncOpen"]').click()`);
+      await until(`PesoPath.Store.get().settings.monthlyIncome === 4321`);
+      assert.equal(await evaluate(`PesoPath.Store.get().settings.privacy`), true);
+      assert.equal(await evaluate(`localStorage.getItem('pesopath:v1') === testSync.guestBefore`), true);
+      await route('debts');
+      await evaluate(`document.querySelector('[data-action="payDebt"][data-id="loan"]').click(); document.querySelector('#mform button[type="submit"]').click()`);
+      await until(`testSync.applied.length === 1`);
+      assert.deepEqual(await evaluate(`testSync.applied[0].changes.map((r) => r.kind).sort()`), ['debts', 'transactions']);
+      assert.equal(await evaluate(`PesoPath.Store.get().debts[0].balance`), 900);
+      await evaluate(`document.querySelector('[data-action="editDebt"][data-id="loan"]').click(); document.querySelector('#mform [name="name"]').value = 'Unsaved edit'`);
+      await evaluate(`testSync.history.push({ rev: 3, records: [{ kind: 'debts', id: 'loan', rev: 3, data: { name: 'Remote edit', type: 'personal_loan', balance: 875, apr: 0, minPayment: 100, dueDay: 5 } }] }); window.dispatchEvent(new Event('online'));`);
+      await until(`PesoPath.Store.get().debts[0].name === 'Remote edit'`);
+      assert.equal(await evaluate(`document.querySelector('#mform [name="name"]').value`), 'Unsaved edit');
+      await evaluate(`document.querySelector('#mform button[type="submit"]').click()`);
+      await until(`document.querySelector('#toast').textContent.includes('review')`);
+      assert.equal(await evaluate(`document.querySelector('#mform [name="name"]').value`), 'Unsaved edit');
+      assert.equal(await evaluate(`PesoPath.Store.get().debts[0].balance`), 875);
+      await evaluate(`document.querySelector('#mform [data-close]').click(); testSync.offline = true; document.querySelector('[data-action="payDebt"][data-id="loan"]').click(); document.querySelector('#mform button[type="submit"]').click()`);
+      await until(`PesoPath.Store.get().debts[0].balance === 775`);
+      await route('settings');
+      assert.equal(await evaluate(`['importJson', 'resetDemo', 'resetEmpty'].every((action) => !document.querySelector('[data-action="' + action + '"]'))`), true);
+      await evaluate(`(async () => {
+        const frame = document.createElement('iframe'); frame.hidden = true;
+        const loaded = new Promise((resolve) => { frame.onload = resolve; });
+        frame.src = '/?platform=browser#/debts'; document.body.appendChild(frame); await loaded;
+        window.second = frame.contentWindow;
+        await loadSync(second.document);
+        await second.PesoPath.enableAccountSync(accountTestOptions);
+        second.document.querySelector('[data-action="editDebt"][data-id="loan"]').click();
+        window.oldSubmit = second.document.querySelector('#mform button[type="submit"]');
+      })()`);
+      assert.equal(await evaluate(`second.PesoPath.Store.get().debts[0].balance`), 775);
+      await evaluate(`document.querySelector('[data-action="syncSignOut"]').click()`);
+      await until(`!!document.querySelector('[data-action="syncExport"]')`);
+      assert.equal(await evaluate(`PesoPath.Store.get().settings.monthlyIncome`), 4321, 'pending edits keep the cloud budget active until confirmed');
+      await evaluate(`document.querySelector('[data-action="syncDiscard"]').click()`);
+      await until(`PesoPath.Store.get().settings.monthlyIncome === 1234 && second.PesoPath.Store.get().settings.monthlyIncome === 1234`);
+      assert.equal(await evaluate(`second.document.querySelector('#modal').hidden && !oldSubmit.isConnected`), true, 'the other view must close its stale edit form');
+      assert.equal(await evaluate(`localStorage.getItem('pesopath:v1') === testSync.guestBefore`), true);
+      await evaluate(`testSync.offline = false; document.querySelector('[data-action="syncSignIn"]').click()`);
+      await until(`!!document.querySelector('[data-action="syncOpen"]:enabled')`);
+      await evaluate(`document.querySelector('[data-action="syncOpen"]').click()`);
+      await until(`PesoPath.Store.inAccount()`);
+      await route('bills');
+      await evaluate(`document.querySelector('[data-action="payBill"][data-id="utility"]').click()`);
+      await until(`testSync.applied.length === 2`);
+      await route('transactions');
+      await evaluate(`document.querySelector('[data-action="delTx"][data-id="' + testSync.applied[1].changes.find((row) => row.kind === 'transactions').id + '"]').click(); document.querySelector('[data-yes]').click()`);
+      await until(`testSync.applied.length === 3`);
+      assert.deepEqual(await evaluate(`testSync.applied.slice(1).map((batch) => batch.changes.map((record) => record.kind).sort())`), [['bills', 'transactions'], ['bills', 'transactions']]);
+      assert.deepEqual(await evaluate(`PesoPath.Store.get().bills[0].paid`), {});
+    });
+    test('sync', 'retrying an interrupted initial create uses the same receipt and never uploads demo data', async () => {
+      await navigate('browser');
+      await evaluate(`(async () => {
+        for (const module of ['sync-data', 'sync-engine', 'sync-cache', 'account-sync']) await new Promise((resolve, reject) => {
+          const script = document.createElement('script'); script.src = 'js/' + module + '.js'; script.onload = resolve;
+          script.onerror = () => reject(new Error('Missing ' + module)); document.head.appendChild(script);
+        });
+        window.testCreate = { batches: [], bootstraps: 0, cancel: true };
+        const identity = { current: async () => testCreate.session || null, signIn: async () => testCreate.cancel ? null : (testCreate.session = { owner: 'create-test' }), signOut: async () => { testCreate.session = null; } };
+        const transport = {
+          async bootstrap() { testCreate.bootstraps++; return { hasWorkspace: !!testCreate.batches.length, revision: testCreate.batches.length ? 1 : 0 }; },
+          async create(batch) {
+            testCreate.batches.push(batch);
+            if (testCreate.batches.length === 1) throw Object.assign(new Error('Lost response'), { code: 'network' });
+            return { id: batch.id, rev: 1 };
+          },
+          async pull() { return { batches: [{ rev: 1, records: testCreate.batches[0].changes.map(({ expectedRev, ...record }) => ({ ...record, rev: 1 })) }], hasMore: false }; },
+        };
+        await PesoPath.enableAccountSync({ identity, transportFor: () => transport, cache: await SyncCache.openSyncCache(indexedDB) });
+      })()`);
+      await route('settings');
+      const until = async (expression) => { for (let i = 0; i < 80; i++) { if (await evaluate(expression)) return; await wait(25); } throw new Error('Timed out waiting for ' + expression); };
+      const click = (action) => evaluate(`document.querySelector('[data-action="${action}"]').click()`);
+      await click('syncSignIn');
+      await until(`!document.querySelector('[data-action="syncSignIn"]').disabled`);
+      assert.equal(await evaluate(`testCreate.bootstraps`), 0);
+      assert.equal(await evaluate(`PesoPath.Store.get().settings.onboard.demo`), true);
+      await evaluate(`testCreate.cancel = false`);
+      await click('syncSignIn');
+      await until(`!!document.querySelector('[data-action="syncBlank"]:enabled')`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-action="syncUpload"]')`), false);
+      await click('syncBlank');
+      await until(`testCreate.batches.length === 1 && !!document.querySelector('[data-action="syncBlank"]:enabled')`);
+      await evaluate(`window.dispatchEvent(new Event('online'))`);
+      await until(`testCreate.bootstraps === 2`);
+      await until(`!!document.querySelector('[data-action="syncBlank"]:enabled')`);
+      await click('syncBlank');
+      await until(`testCreate.batches.length === 2 && PesoPath.Store.inAccount()`);
+      assert.deepEqual(await evaluate(`testCreate.batches[0]`), await evaluate(`testCreate.batches[1]`));
+      assert.equal(await evaluate(`PesoPath.Store.get().transactions.length`), 0);
+      assert.equal(await evaluate(`JSON.parse(localStorage.getItem('pesopath:v1')).settings.onboard.demo`), true);
+    });
     test('sync-storage', 'IndexedDB rolls back budget and queue together and fences an old workspace', async () => {
       await navigate('browser');
       await evaluate(`new Promise((resolve, reject) => {

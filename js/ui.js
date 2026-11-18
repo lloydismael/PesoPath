@@ -106,6 +106,7 @@ const UI = (() => {
     fields.forEach((f) => { if (f.half) { buf.push(fieldHtml(f)); if (buf.length === 2) { html += `<div class="two">${buf.join('')}</div>`; buf = []; } } else { if (buf.length) { html += `<div class="two">${buf.join('')}</div>`; buf = []; } html += fieldHtml(f); } });
     if (buf.length) html += `<div class="two">${buf.join('')}</div>`;
 
+    const base = Store.snapshot();
     openModal(title, `${intro}<form class="form" id="mform" data-guide-key="${esc(guideKey || '')}">${html}<div id="mpreview"></div><div class="row-actions">${extraButtons}<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary" type="submit">${esc(submitLabel)}</button></div></form>`, (body) => {
       const frm = $('#mform', body);
       const read = () => {
@@ -123,14 +124,31 @@ const UI = (() => {
       };
       frm.addEventListener('change', update); frm.addEventListener('input', update); update();
       body.querySelector('[data-close]').onclick = closeModal;
-      frm.onsubmit = (e) => { e.preventDefault(); const r = onSubmit(read()); if (r !== false) closeModal(); };
+      const submit = frm.querySelector('[type=submit]');
+      frm.onsubmit = async (e) => {
+        e.preventDefault();
+        if (submit.disabled || base.scope !== Store.scope()) return;
+        submit.disabled = true;
+        try {
+          const result = await onSubmit(read(), base);
+          if (result !== false && frm.isConnected) closeModal();
+        } catch (error) { if (frm.isConnected) saveError(error); }
+        finally { submit.disabled = false; }
+      };
     }, { wide, guideKey });
   }
 
+  function saveError(error) {
+    toast(({ stale: 'Budget changed. Reopen this form to review the latest values.', validation: 'Not saved. Check the record values or import size.', workspace: 'This budget is no longer active.' })[error.code] || 'Could not save this change on the device.');
+  }
   function confirm(msg, onYes, yesLabel = 'Yes, continue') {
+    const base = Store.snapshot();
     openModal('Please confirm', `<p>${esc(msg)}</p><div class="row-actions"><button class="btn ghost" data-no>Cancel</button><button class="btn danger" data-yes>${esc(yesLabel)}</button></div>`, (b) => {
       b.querySelector('[data-no]').onclick = closeModal;
-      b.querySelector('[data-yes]').onclick = () => { closeModal(); onYes(); };
+      b.querySelector('[data-yes]').onclick = () => {
+        closeModal();
+        if (base.scope === Store.scope()) Promise.resolve().then(() => onYes(base)).catch(saveError);
+      };
     });
   }
 
@@ -230,5 +248,5 @@ const UI = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  return { $, esc, money, moneyText, pct, monthName, monthShort, shortDate, progress, toast, openModal, closeModal, isModalOpen, hooks, form, confirm, recordFacts, recordDisclosure, donut, ring, bars, stacked, line, download };
+  return { $, esc, money, moneyText, pct, monthName, monthShort, shortDate, progress, toast, openModal, closeModal, isModalOpen, hooks, form, confirm, saveError, recordFacts, recordDisclosure, donut, ring, bars, stacked, line, download };
 })();

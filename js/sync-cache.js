@@ -53,7 +53,8 @@ const SyncCache = (() => {
       if (result && typeof result.then === 'function') throw error('storage');
       store.put(journal, key(owner)); finish(journal);
     });
-    const forget = (owner, epoch) => forOwner('readwrite', owner, epoch, (store) => {
+    const forget = (owner, epoch, { discard = true } = {}) => forOwner('readwrite', owner, epoch, (store, journal) => {
+      if (journal.pending.length && !discard) throw error('pending');
       store.delete(key(owner)); store.delete('lease');
     });
     const deactivate = (owner, epoch) => forOwner('readwrite', owner, epoch, (store) => store.delete('lease'));

@@ -60,7 +60,7 @@ const Views = (() => {
     const c = Store.cat(t.categoryId), a = Store.acct(t.accountId), to = Store.acct(t.toAccountId);
     const sign = t.type === 'income' ? 'pos' : t.type === 'expense' ? 'neg' : '';
     const label = t.type === 'transfer' ? `Transfer → ${to ? to.name : '?'}` : (c ? c.name : 'Uncategorized');
-    return `<div class="item transaction-item"><div class="ico" style="background:${c ? c.color + '22' : 'var(--info-50)'}">${t.type === 'transfer' ? '🔁' : c ? c.icon : '❔'}</div>
+    return `<div class="item transaction-item"><div class="ico" style="background:${c ? c.color + '22' : 'var(--info-50)'}">${t.type === 'transfer' ? '🔁' : c ? esc(c.icon) : '❔'}</div>
       <div class="grow"><div class="title">${esc(t.note || label)}</div><small>${esc(label)} · ${esc(a ? a.name : '—')} · ${shortDate(t.date)}</small></div>
       <div class="${sign}" style="font-weight:700">${t.type === 'income' ? '+' : t.type === 'expense' ? '−' : ''}${money(t.amount)}</div>
       <div class="row-actions"><button class="icon-btn" data-action="editTx" data-id="${t.id}" aria-label="Edit transaction ${esc(t.note || label)}" title="Edit">✎</button><button class="icon-btn" data-action="delTx" data-id="${t.id}" aria-label="Delete transaction ${esc(t.note || label)}" title="Delete">🗑</button></div></div>`;
@@ -178,7 +178,7 @@ const Views = (() => {
       <div class="toolbar">
         <button class="btn primary sm" data-action="addTx">＋ Add</button>
         <select data-filter="type"><option value="">All types</option>${['expense', 'income', 'transfer'].map((t) => `<option ${f.type === t ? 'selected' : ''} value="${t}">${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select>
-        <select data-filter="cat"><option value="">All categories</option>${S().categories.map((c) => `<option ${f.cat === c.id ? 'selected' : ''} value="${c.id}">${c.icon} ${esc(c.name)}</option>`).join('')}</select>
+        <select data-filter="cat"><option value="">All categories</option>${S().categories.map((c) => `<option ${f.cat === c.id ? 'selected' : ''} value="${c.id}">${esc(c.icon)} ${esc(c.name)}</option>`).join('')}</select>
         <input data-filter="q" placeholder="Search notes…" value="${esc(f.q)}" />
         <span style="flex:1"></span>
         <button class="btn ghost sm" data-action="importCsv">⬆ Import CSV</button>
@@ -216,7 +216,7 @@ const Views = (() => {
     if (tab === 'category') {
       body = `<div class="card"><div class="list">${cats.map((c) => {
         const b = Store.budgetFor(c.id, ym), sp = spent[c.id] || 0, p = pct(sp, b);
-        return `<div class="item"><div class="ico" style="background:${c.color}22">${c.icon}</div><div class="grow"><div style="display:flex;justify-content:space-between;gap:8px"><span class="title">${esc(c.name)} <span class="badge info">${c.group}</span></span><small>${money(sp)} / ${b ? money(b) : 'no budget'}</small></div>
+        return `<div class="item"><div class="ico" style="background:${c.color}22">${esc(c.icon)}</div><div class="grow"><div style="display:flex;justify-content:space-between;gap:8px"><span class="title">${esc(c.name)} <span class="badge info">${c.group}</span></span><small>${money(sp)} / ${b ? money(b) : 'no budget'}</small></div>
           <div style="margin-top:6px">${progress(b ? p : 0)}</div>${b && p >= 100 ? '<small class="neg">Over budget!</small>' : b && p >= 80 ? '<small style="color:var(--warn)">80% reached</small>' : ''}</div>
           <b style="width:44px;text-align:right">${b ? p + '%' : ''}</b><button class="btn sm ghost" data-action="setBudget" data-id="${c.id}">Set</button></div>`;
       }).join('')}</div></div>`;
@@ -227,7 +227,7 @@ const Views = (() => {
       const row = (k, label, target, desc) => { const p = pct(groups[k], base); return `<div class="item"><div class="grow"><div style="display:flex;justify-content:space-between"><b>${label}</b><small>${money(groups[k])} · ${p}% of income (target ${target}%)</small></div><div style="margin-top:6px">${progress(target ? (p / target) * 100 : 0)}</div><small>${desc}</small></div>${k === 'savings' ? (p >= target ? '<span class="badge ok">On target</span>' : '<span class="badge warn">Below target</span>') : p > target ? '<span class="badge bad">Over</span>' : '<span class="badge ok">OK</span>'}</div>`; };
       body = `<div class="grid g2"><div class="card"><h3>50 / 30 / 20 rule</h3><p class="muted">Based on ${money(inc)} income this month.</p><div class="list">
         ${row('needs', 'Needs', 50, 'Housing, food, transport, utilities, health')}${row('wants', 'Wants', 30, 'Shopping, subscriptions, dining out')}${row('savings', 'Savings & debt', 20, 'Debt payments, installments, emergency fund, goals')}</div></div>
-        <div class="card"><h3>Envelope budget</h3><div class="list">${cats.filter((c) => Store.budgetFor(c.id, ym)).map((c) => { const left = Store.budgetFor(c.id, ym) - (spent[c.id] || 0); return `<div class="item"><span>✉️</span><div class="grow">${c.icon} ${esc(c.name)}</div><b class="${left < 0 ? 'neg' : 'pos'}">${money(left)} left</b></div>`; }).join('') || '<div class="empty">Set a category budget first.</div>'}</div><details class="view-details"><summary>Details</summary><p class="muted">Each category has a spending limit. Stop spending when it’s reached.</p></details></div></div>`;
+        <div class="card"><h3>Envelope budget</h3><div class="list">${cats.filter((c) => Store.budgetFor(c.id, ym)).map((c) => { const left = Store.budgetFor(c.id, ym) - (spent[c.id] || 0); return `<div class="item"><span>✉️</span><div class="grow">${esc(c.icon)} ${esc(c.name)}</div><b class="${left < 0 ? 'neg' : 'pos'}">${money(left)} left</b></div>`; }).join('') || '<div class="empty">Set a category budget first.</div>'}</div><details class="view-details"><summary>Details</summary><p class="muted">Each category has a spending limit. Stop spending when it’s reached.</p></details></div></div>`;
     } else {
       const pd = s.settings.paydays.map(Number).sort((a, b) => a - b);
       const last = new Date(y, m, 0).getDate();
@@ -440,7 +440,7 @@ const Views = (() => {
         const left = g.target - g.saved;
         let perMonth = '';
         if (g.deadline && left > 0) { const ms = Math.max(1, Math.round((new Date(g.deadline) - new Date()) / (30.4 * 864e5))); perMonth = `<small>Save ${money(left / ms)}/mo to hit it by ${shortDate(g.deadline)}</small>`; }
-        return `<div class="card" style="box-shadow:none"><div style="display:flex;gap:10px;align-items:center"><div class="ico">${g.icon || '🎯'}</div><div class="grow"><b>${esc(g.name)}</b><br><small>${money(g.saved)} / ${money(g.target)}</small></div><b>${pct(g.saved, g.target)}%</b></div>
+        return `<div class="card" style="box-shadow:none"><div style="display:flex;gap:10px;align-items:center"><div class="ico">${esc(g.icon) || '🎯'}</div><div class="grow"><b>${esc(g.name)}</b><br><small>${money(g.saved)} / ${money(g.target)}</small></div><b>${pct(g.saved, g.target)}%</b></div>
           <div style="margin:10px 0">${progress(pct(g.saved, g.target))}</div>${perMonth}
           <div class="row-actions" style="margin-top:8px"><button class="btn sm" data-action="contribute" data-id="${g.id}">＋ Add money</button><button class="icon-btn" data-action="editGoal" data-id="${g.id}" aria-label="Edit goal ${esc(g.name)}">✎</button><button class="icon-btn" data-action="delGoal" data-id="${g.id}" aria-label="Delete goal ${esc(g.name)}">🗑</button></div></div>`;
       }).join('') || '<div class="empty">No goals yet. Saving for Christmas, school fees or a trip? Add a goal.</div>'}</div></div>`;
@@ -500,7 +500,7 @@ const Views = (() => {
     return `<div class="grid g2">
       <div class="card"><h3 style="margin-bottom:12px">Spending by category</h3>${UI.donut(items, UI.moneyText(tot.expense), 'Total expenses')}</div>
       <div class="card"><h3 style="margin-bottom:12px">Income vs expenses (6 months)</h3>${UI.bars(months.map((x) => monthName(x).slice(0, 3)), [{ label: 'Income', color: '#16a34a', values: mt.map((t) => t.income) }, { label: 'Expenses', color: '#ef4444', values: mt.map((t) => t.expense) }])}</div>
-      <div class="card"><h3>🔍 Leak detector</h3><p class="muted">Categories where spending crept up vs last month.</p><div class="list">${leaks.map((l) => `<div class="item"><div class="ico" style="background:${l.c.color}22">${l.c.icon}</div><div class="grow"><div class="title">${esc(l.c.name)}</div><small>${money(l.p)} → ${money(l.v)}</small></div><span class="badge bad">↑ ${l.ch}%</span></div>`).join('') || `<div class="empty">${s.transactions.length ? 'No leaks found. Nice! 👏' : 'Needs at least 2 months of transactions.'}</div>`}</div></div>
+      <div class="card"><h3>🔍 Leak detector</h3><p class="muted">Categories where spending crept up vs last month.</p><div class="list">${leaks.map((l) => `<div class="item"><div class="ico" style="background:${l.c.color}22">${esc(l.c.icon)}</div><div class="grow"><div class="title">${esc(l.c.name)}</div><small>${money(l.p)} → ${money(l.v)}</small></div><span class="badge bad">↑ ${l.ch}%</span></div>`).join('') || `<div class="empty">${s.transactions.length ? 'No leaks found. Nice! 👏' : 'Needs at least 2 months of transactions.'}</div>`}</div></div>
       <div class="card"><h3>💧 Cash-flow forecast</h3><p class="muted">Until next payday: <b>${nextDate.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })}</b> (${daysTo} days)</p>
         <div class="list"><div class="item"><div class="grow">Cash on hand (all accounts)</div><b>${money(liquid)}</b></div><div class="item"><div class="grow">Bills, minimums & installments due before payday (${dueBefore.length})</div><b class="neg">−${money(dueSum)}</b></div>
         <div class="item"><div class="grow"><b>Projected balance on payday</b></div><b class="${liquid - dueSum < 0 ? 'neg' : 'pos'}">${money(liquid - dueSum)}</b></div><div class="item"><div class="grow">Safe to spend per day</div><b>${money(Math.max(0, liquid - dueSum) / daysTo)}</b></div></div></div>
@@ -521,7 +521,7 @@ const Views = (() => {
       <div class="list">${s.accounts.map((a) => `<div class="item account-item"><div class="ico">${ACC_ICON[a.type] || '📁'}</div><div class="grow"><div class="title">${esc(a.name)}</div><small>${a.type} · opening ${money(a.opening)}</small></div><b class="account-balance">${money(Store.accountBalance(a.id))}</b><div class="row-actions account-actions"><button class="btn sm ghost" data-action="transfer" data-id="${a.id}">Transfer</button><button class="icon-btn" data-action="editAccount" data-id="${a.id}" aria-label="Edit account ${esc(a.name)}">✎</button><button class="icon-btn" data-action="delAccount" data-id="${a.id}" aria-label="Delete account ${esc(a.name)}">🗑</button></div></div>`).join('') || '<div class="empty"><div style="font-size:34px">🏦</div>No accounts yet. Add your bank, e-wallet (GCash/Maya) or cash with “＋ Add account”.</div>'}</div>
       <div class="callout" style="margin-top:12px">💡 Credit cards and loans go under <a href="#/debts">Debts</a>; fixed-term purchases go under <a href="#/installments">Installments</a>. Transfers between accounts are not counted as spending.</div></div>
       <div class="card" style="margin-top:16px"><div class="card-head"><h3>Categories</h3><button class="btn sm primary" data-action="addCat">＋ Add category</button></div>
-      <div class="badges">${s.categories.map((c) => `<span class="badge info" style="background:${c.color}22;color:inherit;font-size:13px;padding:6px 10px">${c.icon} ${esc(c.name)} · ${c.group} <a class="category-edit" href="#" data-action="editCat" data-id="${c.id}" aria-label="Edit category ${esc(c.name)}" style="text-decoration:none">✎</a></span>`).join('')}</div></div>`;
+      <div class="badges">${s.categories.map((c) => `<span class="badge info" style="background:${c.color}22;color:inherit;font-size:13px;padding:6px 10px">${esc(c.icon)} ${esc(c.name)} · ${c.group} <a class="category-edit" href="#" data-action="editCat" data-id="${c.id}" aria-label="Edit category ${esc(c.name)}" style="text-decoration:none">✎</a></span>`).join('')}</div></div>`;
   }
 
   /* ---------- Settings ---------- */
@@ -550,16 +550,17 @@ const Views = (() => {
             <select id="settingsSurfaceStyle" class="appearance-select" aria-describedby="settingsSurfaceHint"><option value="auto">Auto</option><option value="glass">Glass</option><option value="solid">Solid</option></select></div>
           <div class="item"><label class="check grow"><input id="settingsReduceMotion" type="checkbox"/> Reduce motion</label></div>
         </div></div>
-      <div class="card"><h3>Data &amp; privacy</h3><p class="muted">Your data stays on this device.</p>
+      <div class="card" id="accountSync"><h3>Account &amp; sync</h3><p><b>Guest budget</b></p><p class="muted">Cloud sign-in is unavailable in this build. Your budget stays on this device.</p></div>
+      <div class="card"><h3>Data &amp; privacy</h3><p class="muted">${Store.inAccount() ? 'Display preferences and PIN stay on this device.' : 'Your Guest budget stays on this device.'}</p>
         <div class="list">
           <div class="item"><div class="grow">Privacy mode<br><small>Hide summary amounts, not entry fields.</small></div><button class="btn sm ghost" id="settingsPrivacyBtn" type="button"></button></div>
-          <div class="item"><div class="grow">🧭 Setup guide <br><small>${gp.done}/${gp.total} steps done</small></div><button class="btn sm primary" data-action="restartGuide">${Guide.isActive() ? 'Open guide' : 'Restart guide'}</button></div>
-          <div class="item"><div class="grow">Backup all data (JSON)</div><button class="btn sm" data-action="exportJson">Export</button></div>
-          <div class="item"><div class="grow">Restore from backup</div><button class="btn sm" data-action="importJson">Import</button></div>
+          ${Store.inAccount() ? '' : `<div class="item"><div class="grow">🧭 Setup guide <br><small>${gp.done}/${gp.total} steps done</small></div><button class="btn sm primary" data-action="restartGuide">${Guide.isActive() ? 'Open guide' : 'Restart guide'}</button></div>`}
+          <div class="item"><div class="grow">Backup this budget (JSON)</div><button class="btn sm" data-action="exportJson">Export</button></div>
           <div class="item"><div class="grow">Export transactions (CSV / Excel)</div><button class="btn sm" data-action="exportCsv">Export CSV</button></div>
-          <div class="item"><div class="grow">PIN lock on open</div><button class="btn sm" data-action="setPin">${st.pin ? 'Change / remove' : 'Set PIN'}</button></div>
+          <div class="item"><div class="grow">PIN lock on open<br><small>Screen lock, not encryption.</small></div><button class="btn sm" data-action="setPin">${st.pin ? 'Change / remove' : 'Set PIN'}</button></div>
+          ${Store.inAccount() ? '<p class="muted">Use Guest to restore backups, load demo data, or start fresh.</p>' : `<div class="item"><div class="grow">Restore from backup</div><button class="btn sm" data-action="importJson">Import</button></div>
           <div class="item"><div class="grow">Load demo data</div><button class="btn sm danger" data-action="resetDemo">Load demo</button></div>
-          <div class="item"><div class="grow">Start fresh (guided setup)</div><button class="btn sm danger" data-action="resetEmpty">Clear all</button></div>
+          <div class="item"><div class="grow">Start fresh (guided setup)</div><button class="btn sm danger" data-action="resetEmpty">Clear all</button></div>`}
         </div></div></div>`;
   }
 

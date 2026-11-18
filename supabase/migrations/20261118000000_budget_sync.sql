@@ -135,7 +135,7 @@ begin
   schema_rules := case kind
     when 'accounts' then '{"name":"256","type":":bank|ewallet|cash|other","opening":"signed"}'
     when 'categories' then '{"name":"256","icon":"64","color":"color","group":":needs|wants|savings|income"}'
-    when 'transactions' then '{"type":":income|expense|transfer","date":"date","amount":"money","note":"?4000","accountId":"?link","toAccountId":"?link","categoryId":"?link","debtId":"?id","goalId":"?id","installmentId":"?id","instTerms":"?terms"}'
+    when 'transactions' then '{"type":":income|expense|transfer","date":"date","amount":"money","note":"?4000","accountId":"?link","toAccountId":"?link","categoryId":"?link","debtId":"?id","goalId":"?id","installmentId":"?id","instTerms":"?terms","billId":"?id","billMonth":"?month"}'
     when 'debts' then '{"name":"256","type":":credit_card|bnpl|personal_loan|salary_loan|car_loan|housing|informal|other","balance":"money","apr":"money","minPayment":"money","dueDay":"day","original":"?money","overdue":"?bool"}'
     when 'installments' then '{"name":"256","icon":"64","provider":"256","principal":"money","monthly":"money","terms":"terms","paidTerms":"paidTerms","dueDay":"day","start":"month","accountId":"?link"}'
     when 'goals' then '{"name":"256","icon":"64","target":"money","saved":"money","deadline":"deadline","emergency":"bool"}'
@@ -152,6 +152,7 @@ begin
     if not budget_private.valid_value(data -> entry.key, rule) then return false; end if;
   end loop;
   if kind = 'installments' then return (data->>'paidTerms')::integer <= (data->>'terms')::integer; end if;
+  if kind = 'transactions' and ((data ? 'billId') <> (data ? 'billMonth') or (data ? 'billId' and data->>'type' <> 'expense')) then return false; end if;
   if kind = 'transactions' and data->>'type' = 'transfer' then
     return budget_private.valid_id(data->>'accountId') and budget_private.valid_id(data->>'toAccountId') and data->>'accountId' <> data->>'toAccountId';
   end if;
@@ -219,7 +220,7 @@ begin
       ('categories', c.data->>'categoryId', prior.data->>'categoryId'),
       ('categories', case when c.kind = 'budgets' then c.record_id end, case when c.kind = 'budgets' and prior.data <> 'null'::jsonb then c.record_id end),
       ('debts', c.data->>'debtId', prior.data->>'debtId'), ('goals', c.data->>'goalId', prior.data->>'goalId'),
-      ('installments', c.data->>'installmentId', prior.data->>'installmentId')
+      ('installments', c.data->>'installmentId', prior.data->>'installmentId'), ('bills', c.data->>'billId', prior.data->>'billId')
     ) ref(target_kind, target_id, prior_id)
     left join changes target on target.kind = ref.target_kind and target.record_id = ref.target_id
     left join budget_private.heads head on head.owner = oid and head.kind = ref.target_kind and head.record_id = ref.target_id

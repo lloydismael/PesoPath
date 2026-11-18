@@ -22,7 +22,7 @@ const SyncData = (() => {
   const fields = {
     accounts: { name, type: choice('bank', 'ewallet', 'cash', 'other'), opening: signedMoney },
     categories: { name, icon, color: (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value), group: choice('needs', 'wants', 'savings', 'income') },
-    transactions: { type: choice('income', 'expense', 'transfer'), amount: money, date, note: optional(longText), accountId: optional(link), toAccountId: optional(link), categoryId: optional(link), debtId: optional(id), goalId: optional(id), installmentId: optional(id), instTerms: optional(integer(1, 120)) },
+    transactions: { type: choice('income', 'expense', 'transfer'), amount: money, date, note: optional(longText), accountId: optional(link), toAccountId: optional(link), categoryId: optional(link), debtId: optional(id), goalId: optional(id), installmentId: optional(id), instTerms: optional(integer(1, 120)), billId: optional(id), billMonth: optional(month) },
     debts: { name, type: choice('credit_card', 'bnpl', 'personal_loan', 'salary_loan', 'car_loan', 'housing', 'informal', 'other'), balance: money, apr: money, minPayment: money, dueDay: day, original: optional(money), overdue: optional(bool) },
     installments: { name, icon, provider: text(256), principal: money, monthly: money, terms: integer(1, 120), paidTerms: integer(0, 120), dueDay: day, start: month, accountId: optional(link) },
     goals: { name, icon, target: money, saved: money, deadline: (value) => value === '' || date(value), emergency: bool },
@@ -66,6 +66,7 @@ const SyncData = (() => {
     } else {
       data = copyFields(source, fields[kind], strict);
       if (kind === 'installments' && data.paidTerms > data.terms) fail();
+      if (kind === 'transactions' && (own(data, 'billId') !== own(data, 'billMonth') || (data.billId && data.type !== 'expense'))) fail();
       if (kind === 'transactions' && data.type === 'transfer' && (!id(data.accountId) || !id(data.toAccountId) || data.accountId === data.toAccountId)) fail();
     }
     return { kind, id: recordId, data };

@@ -4,6 +4,8 @@
   Store.load();
   const S = () => Store.get();
   const ui = { ym: Store.monthKey(Store.todayISO()) };
+  let sync = null, preferencesBase = null, settingsDirty = false;
+  const Edit = Store.edit;
 
   const ROUTES = {
     dashboard: 'Dashboard',
@@ -155,10 +157,22 @@
       view.dataset.route = r;
     }
     view.firstElementChild.innerHTML = Views[r](ui.ym, ui);
-    if (r === 'settings') { bindSettings(); syncDisplaySettings(); }
+    if (r === 'settings') { bindSettings(); syncDisplaySettings(); paintSync(); }
     Guide.afterRender();
   }
   const refresh = (msg) => { render(); if (msg) toast(msg); };
+  async function saveEdit(mutate, base, message) {
+    const scope = Store.scope();
+    const result = await Store.commit(mutate, { base });
+    if (scope !== Store.scope()) return false;
+    if (result !== false) refresh(message);
+    return result;
+  }
+  const guestOnly = () => {
+    if (!Store.inAccount()) return true;
+    toast('Switch to Guest to restore, reset, or load demo data.');
+    return false;
+  };
   function setMonth(ym) {
     ui.ym = ym;
     if (route() === 'settings') syncMonth(); else render();
@@ -242,13 +256,13 @@
     openProfile: () => profileForm(),
     guideStart: (id) => Guide.start(id),
     restartGuide: () => (Guide.isActive() ? Guide.openPanel() : Guide.restart()),
-    startOwn: () => confirm('Remove the demo data and start your own guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Start my setup'),
+    startOwn: () => guestOnly() && confirm('Remove the demo data and start your own guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Start my setup'),
 
     addTx: () => txForm(null),
     editTx: (id) => txForm(S().transactions.find((t) => t.id === id)),
-    delTx: (id) => confirm('Delete this transaction?', () => { Store.remove('transactions', id); refresh('Transaction deleted'); }),
+    delTx: (id) => confirm('Delete this transaction?', (base) => saveEdit((draft) => Edit.remove(draft, 'transactions', id), base, 'Transaction deleted')),
 
-    setBudget: (id) => { const c = Store.cat(id); form({ title: `Monthly budget · ${c.icon} ${c.name}`, fields: [{ name: 'amount', label: 'Amount per month', type: 'number', value: S().budgets[id] || '', min: 0 }], onSubmit: (v) => { S().budgets[id] = v.amount; Store.save(); refresh('Budget saved'); } }); },
+    setBudget: (id) => { const c = Store.cat(id); form({ title: `Monthly budget · ${c.icon} ${c.name}`, fields: [{ name: 'amount', label: 'Amount per month', type: 'number', value: S().budgets[id] || '', min: 0 }], onSubmit: (v, base) => saveEdit((draft) => { draft.budgets[id] = v.amount; }, base, 'Budget saved') }); },
     autoBudget: () => {
       const sug = suggestBudget();
       if (!sug) { toast('Tell us your monthly income first'); return profileForm(); }
@@ -258,25 +272,25 @@
         intro: `<div class="callout" style="margin-bottom:12px">Based on <b>${UI.money(sug.inc)}</b>/month: Needs ${UI.money(sug.inc * 0.5)} · Wants ${UI.money(sug.inc * 0.3)} · Savings & debt ${UI.money(sug.inc * 0.2)}.<br><small>Bills you added set the minimum for their category. Debt Payment = your minimums; Installments = your monthly amortizations.</small></div>${sug.warn ? `<div class="tip" style="margin-bottom:12px">${sug.warn}</div>` : ''}`,
         fields: cats.map((c) => ({ name: c.id, label: `${c.icon} ${c.name} (${grp[c.group] || c.group})`, type: 'number', value: sug.out[c.id] ?? (S().budgets[c.id] || 0), min: 0, half: true })),
         onChange: (v) => { const t = Object.values(v).reduce((a, x) => a + (+x || 0), 0), d = sug.inc - t; return `<div class="callout">Total budgeted <b>${UI.money(t)}</b> of ${UI.money(sug.inc)} · ${d === 0 ? '✅ every peso has a job' : d > 0 ? `<span class="pos">${UI.money(d)} unassigned</span>` : `<span class="neg">${UI.money(-d)} over income</span>`}</div>`; },
-        onSubmit: (v) => { Object.entries(v).forEach(([id, amt]) => { S().budgets[id] = +amt || 0; }); Store.save(); refresh('Budget applied 🎯'); } });
+        onSubmit: (v, base) => saveEdit((draft) => { Object.entries(v).forEach(([id, amt]) => { draft.budgets[id] = +amt || 0; }); }, base, 'Budget applied 🎯') });
     },
-    toggleRollover: () => { S().settings.rollover = !S().settings.rollover; Store.save(); refresh(); },
+    toggleRollover: () => saveEdit((draft) => { draft.settings.rollover = !draft.settings.rollover; }),
     addCat: () => catForm(), editCat: (id) => catForm(Store.cat(id)),
 
     afford: () => form({ title: '🤔 Can I afford this?', submitLabel: 'Check', fields: [{ name: 'name', label: 'What is it?', placeholder: 'e.g. New shoes' }, { name: 'price', label: 'Price', type: 'number', required: true, min: 1 }, { name: 'cat', label: 'Category', type: 'select', options: catOpts('expense'), value: (Store.catByName('Wants') || {}).id }],
-      onSubmit: (v) => { setTimeout(() => affordResult(v), 0); } }),
+      onSubmit: (v, base) => { setTimeout(() => { if (base.scope === Store.scope()) affordResult(v); }, 0); } }),
 
     addDebt: () => debtForm(), editDebt: (id) => debtForm(S().debts.find((d) => d.id === id)),
-    delDebt: (id) => confirm('Delete this debt?', () => { Store.remove('debts', id); refresh('Debt deleted'); }),
+    delDebt: (id) => confirm('Delete this debt?', (base) => saveEdit((draft) => Edit.remove(draft, 'debts', id), base, 'Debt deleted')),
     payDebt: (id) => { if (needAccount()) return; const d = S().debts.find((x) => x.id === id); form({ title: `Pay ${d.name}`, submitLabel: 'Record payment', fields: [{ name: 'amount', label: `Amount (balance ${UI.moneyText(d.balance)})`, type: 'number', value: d.minPayment, required: true, min: 1 }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts() }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
-      onSubmit: (v) => { Store.payDebt(id, v.amount, v.acc, v.date); const left = S().debts.find((x) => x.id === id).balance; refresh(left <= 0 ? `🎉 ${d.name} is PAID OFF!` : 'Payment recorded'); } }); },
+      onSubmit: (v, base) => saveEdit((draft) => Edit.payDebt(draft, id, v.amount, v.acc, v.date), base, v.amount >= d.balance ? `🎉 ${d.name} is PAID OFF!` : 'Payment recorded') }); },
     payDebtPick: () => { const act = S().debts.filter((d) => d.balance > 0); if (!act.length) return S().debts.length ? toast('No active debts 🎉') : Guide.start('debts'); A.payDebt(DebtEngine.order(act, S().settings.strategy, S().settings.customOrder)[0].id); },
-    setStrategy: (_, el) => { S().settings.strategy = el.value; Guide.markDone('strategy'); Store.save(); refresh(`Strategy set to ${el.value}`); },
-    moveDebt: (id, el) => { const s = S().settings, ordered = DebtEngine.order(S().debts, 'custom', s.customOrder).map((d) => d.id); const i = ordered.indexOf(id), j = i + Number(el.dataset.dir); if (j < 0 || j >= ordered.length) return; [ordered[i], ordered[j]] = [ordered[j], ordered[i]]; s.customOrder = ordered; Store.save(); render(); },
-    saveExtra: (id) => { S().settings.extra = Number(id); Store.save(); refresh('Extra payment saved to your plan'); },
+    setStrategy: (_, el) => saveEdit((draft) => { draft.settings.strategy = el.value; if (!Store.inAccount()) draft.settings.onboard.done.strategy = true; }, undefined, `Strategy set to ${el.value}`),
+    moveDebt: (id, el) => saveEdit((draft) => { const s = draft.settings, ordered = DebtEngine.order(draft.debts, 'custom', s.customOrder).map((d) => d.id); const i = ordered.indexOf(id), j = i + Number(el.dataset.dir); if (i < 0 || j < 0 || j >= ordered.length) return false; [ordered[i], ordered[j]] = [ordered[j], ordered[i]]; s.customOrder = ordered; }),
+    saveExtra: (id) => saveEdit((draft) => { draft.settings.extra = Number(id); }, undefined, 'Extra payment saved to your plan'),
 
     addInst: () => instForm(), editInst: (id) => instForm(S().installments.find((x) => x.id === id)),
-    delInst: (id) => confirm('Delete this installment? (Past payment transactions are kept.)', () => { S().transactions.forEach((t) => { if (t.installmentId === id) delete t.installmentId; }); Store.remove('installments', id); refresh('Installment deleted'); }),
+    delInst: (id) => confirm('Delete this installment? (Past payment transactions are kept.)', (base) => saveEdit((draft) => { draft.transactions.forEach((t) => { if (t.installmentId === id) { delete t.installmentId; delete t.instTerms; } }); Edit.remove(draft, 'installments', id); }, base, 'Installment deleted')),
     payInst: (id) => {
       if (needAccount()) return;
       const it = S().installments.find((x) => x.id === id), st = Installments.stats(it);
@@ -288,23 +302,23 @@
         intro: st.behind ? `<div class="tip" style="margin-bottom:12px;background:var(--bad-50)">⚠️ ${st.behind} term(s) overdue. Paying now stops further late fees.</div>` : '',
         fields: [{ name: 'count', label: 'How many terms?', type: 'select', options: opts, value: st.behind > 1 ? st.behind : 1 }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts(), value: it.accountId }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
         onChange: (v) => { const n = +v.count; const after = Math.min(st.terms, st.paid + n); return `<div class="callout">Amount: <b>${UI.money(n * st.monthly)}</b><div style="margin:8px 0">${UI.progress(UI.pct(after, st.terms))}</div><small>After this: ${after}/${st.terms} paid (${UI.pct(after, st.terms)}%) · ${UI.money((st.terms - after) * st.monthly)} remaining</small></div>`; },
-        onSubmit: (v) => { Store.payInstallment(id, +v.count, v.acc, v.date); const ns = Installments.stats(S().installments.find((x) => x.id === id)); refresh(ns.done ? `🎉 ${it.name} is FULLY PAID!` : `Paid · ${ns.paid}/${ns.terms} done`); } });
+        onSubmit: (v, base) => saveEdit((draft) => Edit.payInstallment(draft, id, +v.count, v.acc, v.date), base, +v.count >= st.left ? `🎉 ${it.name} is FULLY PAID!` : `Paid · ${st.paid + +v.count}/${st.terms} done`) });
     },
 
     addGoal: (id) => goalForm(null, id === 'ef'), editGoal: (id) => goalForm(S().goals.find((g) => g.id === id)),
-    delGoal: (id) => confirm('Delete this goal?', () => { Store.remove('goals', id); refresh(); }),
-    contribute: (id) => { if (needAccount()) return; const g = S().goals.find((x) => x.id === id); form({ title: `Add money to ${g.name}`, fields: [{ name: 'amount', label: 'Amount', type: 'number', required: true, min: 1 }, { name: 'acc', label: 'From account', type: 'select', options: accOpts() }], onSubmit: (v) => { Store.contributeGoal(id, v.amount, v.acc); refresh(g.saved >= g.target ? `🎉 Goal reached: ${g.name}!` : 'Saved!'); } }); },
-    addWish: () => form({ title: 'Add to cooling-off wishlist', fields: [{ name: 'name', label: 'Item', required: true }, { name: 'price', label: 'Price', type: 'number', required: true }], onSubmit: (v) => { S().wishlist.push({ id: Store.uid(), ...v, added: Date.now() }); Store.save(); refresh('Added. Revisit in 24 hours.'); } }),
-    delWish: (id) => { S().wishlist = S().wishlist.filter((w) => w.id !== id); Store.save(); refresh('Removed from wishlist 💪'); },
+    delGoal: (id) => confirm('Delete this goal?', (base) => saveEdit((draft) => Edit.remove(draft, 'goals', id), base)),
+    contribute: (id) => { if (needAccount()) return; const g = S().goals.find((x) => x.id === id); form({ title: `Add money to ${g.name}`, fields: [{ name: 'amount', label: 'Amount', type: 'number', required: true, min: 1 }, { name: 'acc', label: 'From account', type: 'select', options: accOpts() }], onSubmit: (v, base) => saveEdit((draft) => Edit.contributeGoal(draft, id, v.amount, v.acc), base, g.saved + v.amount >= g.target ? `🎉 Goal reached: ${g.name}!` : 'Saved!') }); },
+    addWish: () => form({ title: 'Add to cooling-off wishlist', fields: [{ name: 'name', label: 'Item', required: true }, { name: 'price', label: 'Price', type: 'number', required: true }], onSubmit: (v, base) => saveEdit((draft) => { draft.wishlist.push({ id: Store.uid(), ...v, added: Date.now() }); }, base, 'Added. Revisit in 24 hours.') }),
+    delWish: (id) => saveEdit((draft) => Edit.remove(draft, 'wishlist', id), undefined, 'Removed from wishlist 💪'),
 
     addBill: () => billForm(), editBill: (id) => billForm(S().bills.find((b) => b.id === id)),
-    delBill: (id) => confirm('Remove this bill/subscription?', () => { Store.remove('bills', id); refresh('Removed'); }),
-    payBill: (id, el) => { if (needAccount()) return; Store.payBill(id, el.dataset.ym || ui.ym); refresh('Bill marked as paid'); },
+    delBill: (id) => confirm('Remove this bill/subscription?', (base) => saveEdit((draft) => Edit.remove(draft, 'bills', id), base, 'Removed')),
+    payBill: (id, el) => { if (needAccount()) return; return saveEdit((draft) => Edit.payBill(draft, id, el.dataset.ym || ui.ym), undefined, 'Bill marked as paid'); },
 
     addAccount: () => accountForm(), editAccount: (id) => accountForm(Store.acct(id)),
-    delAccount: (id) => { if (S().transactions.some((t) => t.accountId === id || t.toAccountId === id)) return toast('Account has transactions – delete those first'); confirm('Delete this account?', () => { Store.remove('accounts', id); refresh(); }); },
+    delAccount: (id) => { if (S().transactions.some((t) => t.accountId === id || t.toAccountId === id)) return toast('Account has transactions – delete those first'); confirm('Delete this account?', (base) => saveEdit((draft) => { if (S().transactions.some((t) => t.accountId === id || t.toAccountId === id)) { toast('Account has transactions – delete those first'); return false; } Edit.remove(draft, 'accounts', id); }, base)); },
     transfer: (id) => { if (S().accounts.length < 2) return toast('Add a second account to transfer between them'); form({ title: 'Transfer between accounts', fields: [{ name: 'from', label: 'From', type: 'select', options: accOpts(), value: id }, { name: 'to', label: 'To', type: 'select', options: accOpts(), value: S().accounts.find((a) => a.id !== id).id }, { name: 'amount', label: 'Amount', type: 'number', required: true, min: 1 }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
-      onSubmit: (v) => { if (v.from === v.to) { toast('Pick two different accounts'); return false; } Store.upsert('transactions', { type: 'transfer', amount: v.amount, accountId: v.from, toAccountId: v.to, categoryId: null, date: v.date, note: 'Transfer' }); refresh('Transfer saved'); } }); },
+      onSubmit: (v, base) => { if (v.from === v.to) { toast('Pick two different accounts'); return false; } return saveEdit((draft) => { Edit.upsert(draft, 'transactions', { type: 'transfer', amount: v.amount, accountId: v.from, toAccountId: v.to, categoryId: null, date: v.date, note: 'Transfer' }); }, base, 'Transfer saved'); } }); },
 
     exportCsv: () => {
       const rows = [['Date', 'Type', 'Category', 'Account', 'To Account', 'Amount', 'Note']].concat(S().transactions.slice().sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.type, (Store.cat(t.categoryId) || {}).name || '', (Store.acct(t.accountId) || {}).name || '', (Store.acct(t.toAccountId) || {}).name || '', t.amount, t.note || '']));
@@ -312,12 +326,24 @@
     },
     importCsv: () => { if (needAccount()) return; openModal('Import bank statement (CSV)', `<div class="form"><p class="muted">CSV with headers <b>Date, Description, Amount</b> (optional <b>Category</b>). Negative amounts = expenses, positive = income. Dates as YYYY-MM-DD.</p>
       <label class="field">Account<select id="impAcc">${accOpts().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></label><input type="file" id="impFile" accept=".csv,text/csv"/><div class="row-actions"><button class="btn primary" id="impGo">Import</button></div></div>`, (b) => {
-      $('#impGo', b).onclick = () => { const f = $('#impFile', b).files[0]; if (!f) return toast('Choose a file'); const acc = $('#impAcc', b).value; f.text().then((txt) => { const n = importCsv(txt, acc); closeModal(); refresh(`Imported ${n} transaction(s)`); }); };
+      const base = Store.snapshot();
+      $('#impGo', b).onclick = async (event) => {
+        const button = event.currentTarget, f = $('#impFile', b).files[0], acc = $('#impAcc', b).value;
+        if (!f) return toast('Choose a file');
+        button.disabled = true;
+        try {
+          const txt = await f.text();
+          if (!button.isConnected || base.scope !== Store.scope()) return;
+          const n = await Store.commit((draft) => importCsv(draft, txt, acc), { base });
+          if (button.isConnected && n !== false) { closeModal(); refresh(`Imported ${n} transaction(s)`); }
+        } catch (error) { if (button.isConnected) UI.saveError(error); }
+        finally { button.disabled = false; }
+      };
     }); },
-    exportJson: () => UI.download(`pesopath-backup-${Store.todayISO()}.json`, JSON.stringify(S(), null, 2), 'application/json'),
-    importJson: () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => inp.files[0].text().then((t) => { try { const d = JSON.parse(t); if (!d.settings || !d.transactions) throw 0; Store.replace(d); refresh('Backup restored'); } catch (e) { toast('Invalid backup file'); } }); inp.click(); },
-    resetDemo: () => confirm('Replace everything with demo data?', () => { Store.reset('demo'); location.hash = '#/dashboard'; refresh('Demo data loaded'); }),
-    resetEmpty: () => confirm('Delete ALL data and start a fresh guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Clear & start setup'),
+    exportJson: () => UI.download(`pesopath-backup-${Store.todayISO()}.json`, JSON.stringify(Store.inAccount() ? SyncData.exportBudget(S()) : S(), null, 2), 'application/json'),
+    importJson: () => { if (!guestOnly()) return; const scope = Store.scope(); const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = async () => { if (!inp.files[0]) return; try { const t = await inp.files[0].text(); if (scope !== Store.scope() || !guestOnly()) return; const d = JSON.parse(t); if (!d.settings || !d.transactions) throw 0; Store.replace(d); refresh('Backup restored'); } catch { toast('Invalid backup file'); } }; inp.click(); },
+    resetDemo: () => guestOnly() && confirm('Replace everything with demo data?', () => { Store.reset('demo'); location.hash = '#/dashboard'; refresh('Demo data loaded'); }),
+    resetEmpty: () => guestOnly() && confirm('Delete ALL data and start a fresh guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Clear & start setup'),
     setPin: () => form({ title: 'PIN lock', fields: [{ name: 'pin', label: 'New 4–6 digit PIN (leave blank to remove)', type: 'password' }], onSubmit: (v) => { if (v.pin && !/^\d{4,6}$/.test(v.pin)) { toast('PIN must be 4–6 digits'); return false; } S().settings.pin = v.pin || ''; Store.save(); refresh(v.pin ? 'PIN set' : 'PIN removed'); } }),
   };
 
@@ -337,13 +363,14 @@
         { name: 'currency', label: 'Currency symbol', value: st.currency, half: true },
         { name: 'starterEF', label: 'Starter emergency fund goal', type: 'number', value: st.starterEF, half: true, min: 0 },
       ],
-      onSubmit: (v) => {
+      onSubmit: (v, base) => {
         const raw = v.payFreq === 'custom' ? v.paydaysCustom : v.payFreq;
         const pd = raw.split(',').map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 31);
         if (!pd.length) { toast('Enter at least one payday (1–31)'); return false; }
-        Object.assign(st, { name: v.name.trim(), monthlyIncome: v.monthlyIncome, paydays: pd, currency: v.currency.trim() || '₱', starterEF: v.starterEF || 0 });
-        Guide.markDone('profile'); Store.save();
-        refresh(`Nice to meet you${st.name ? ', ' + st.name : ''}! 👋`);
+        return saveEdit((draft) => {
+          Object.assign(draft.settings, { name: v.name.trim(), monthlyIncome: v.monthlyIncome, paydays: pd, currency: v.currency.trim() || '₱', starterEF: v.starterEF || 0 });
+          if (!Store.inAccount()) draft.settings.onboard.done.profile = true;
+        }, base, `Nice to meet you${v.name.trim() ? ', ' + v.name.trim() : ''}! 👋`);
       } });
   }
   function txForm(t) {
@@ -364,15 +391,24 @@
         { name: 'note', label: 'Note', value: t ? t.note : '', placeholder: 'e.g. Groceries at SM, Salary' },
         { name: 'recurring', label: 'Make this recurring monthly (adds it to Bills)', type: 'checkbox', show: (v) => v.type === 'expense' && !isEdit },
       ],
-      onSubmit: (v) => {
+      onSubmit: async (v, base) => {
         if (v.type === 'transfer' && v.accountId === v.toAccountId) { toast('Pick two different accounts'); return false; }
+        if (isEdit && (t.debtId || t.installmentId || t.goalId || t.billId) && (v.type !== t.type || v.amount !== t.amount)) {
+          toast('Delete and record the payment again to change its amount or type.'); return false;
+        }
         const rec = { type: v.type, amount: v.amount, date: v.date, accountId: v.accountId, note: v.note.trim(), categoryId: v.type === 'expense' ? v.categoryId : v.type === 'income' ? v.incomeCat : null, toAccountId: v.type === 'transfer' ? v.toAccountId : null };
         if (!rec.note && v.type === 'income') rec.note = (Store.cat(v.incomeCat) || {}).name || 'Income';
         if (isEdit) rec.id = t.id;
-        Store.upsert('transactions', rec);
-        if (v.recurring) { const c = Store.cat(v.categoryId); Store.upsert('bills', { name: v.note || (c ? c.name : 'Bill'), amount: v.amount, dueDay: +v.date.slice(8), categoryId: v.categoryId, accountId: v.accountId, subscription: c && c.name === 'Subscriptions', paid: { [v.date.slice(0, 7)]: true } }); }
-        checkOverspend(rec);
-        refresh(isEdit ? 'Transaction updated' : 'Transaction added');
+        await saveEdit((draft) => {
+          Edit.upsert(draft, 'transactions', rec);
+          if (v.recurring && v.type === 'expense' && !isEdit) {
+            const c = draft.categories.find((row) => row.id === v.categoryId);
+            const ym = v.date.slice(0, 7);
+            const bill = Edit.upsert(draft, 'bills', { name: v.note || (c ? c.name : 'Bill'), amount: v.amount, dueDay: +v.date.slice(8), categoryId: v.categoryId, accountId: v.accountId, subscription: c?.name === 'Subscriptions', paid: { [ym]: true } });
+            Object.assign(rec, { billId: bill.id, billMonth: ym });
+          }
+        }, base, isEdit ? 'Transaction updated' : 'Transaction added');
+        if (base.scope === Store.scope()) checkOverspend(rec);
       },
     });
   }
@@ -380,8 +416,8 @@
     if (t.type !== 'expense' || !t.categoryId) return;
     const ym = t.date.slice(0, 7), b = Store.budgetFor(t.categoryId, ym); if (!b) return;
     const p = UI.pct(Store.spendByCategory(ym)[t.categoryId] || 0, b), c = Store.cat(t.categoryId);
-    if (p >= 100) setTimeout(() => toast(`🔴 ${c.name} is over budget (${p}%)`), 2400);
-    else if (p >= 80) setTimeout(() => toast(`🟠 ${c.name} budget at ${p}%`), 2400);
+    const scope = Store.scope();
+    if (p >= 80) setTimeout(() => { if (scope === Store.scope()) toast(p >= 100 ? `🔴 ${c.name} is over budget (${p}%)` : `🟠 ${c.name} budget at ${p}%`); }, 2400);
   }
   function instForm(it) {
     if (needAccount()) return;
@@ -407,19 +443,28 @@
           <div style="display:flex;justify-content:space-between"><span>Last payment</span><b>${UI.monthName(st.endYm)}</b></div>
           <div style="margin-top:8px">${UI.progress(st.pct)}</div><small>${st.paid}/${st.terms} paid${st.behind ? ` · <span class="neg">${st.behind} behind schedule</span>` : ''}</small></div>`;
       },
-      onSubmit: (v) => {
+      onSubmit: (v, base) => {
         if (v.paidTerms > v.terms) { toast('Paid terms can’t exceed total terms'); return false; }
         if (v.dueDay < 1 || v.dueDay > 31) { toast('Due day must be 1–31'); return false; }
         if (v.monthly * v.terms < v.principal) { toast('Monthly × terms is less than the cash price — check the numbers'); return false; }
-        Store.upsert('installments', { ...(it ? { id: it.id } : {}), ...v, terms: Math.round(v.terms), paidTerms: Math.round(v.paidTerms), dueDay: Math.round(v.dueDay) });
-        refresh('Installment saved');
+        return saveEdit((draft) => { Edit.upsert(draft, 'installments', { ...(it ? { id: it.id } : {}), ...v, terms: Math.round(v.terms), paidTerms: Math.round(v.paidTerms), dueDay: Math.round(v.dueDay) }); }, base, 'Installment saved');
       } });
   }
   function catForm(c) {
+    const deleteBase = Store.snapshot();
     form({ title: c ? 'Edit category' : 'New category', fields: [{ name: 'name', label: 'Name', value: c && c.name, required: true }, { name: 'icon', label: 'Emoji icon', value: (c && c.icon) || '🏷️', half: true }, { name: 'color', label: 'Color', type: 'color', value: (c && c.color) || '#16a34a', half: true }, { name: 'group', label: 'Group', type: 'select', options: [['needs', 'Needs'], ['wants', 'Wants'], ['savings', 'Savings & debt'], ['income', 'Income']], value: c && c.group }],
       extraButtons: c ? `<button type="button" class="btn danger" id="delCat">Delete</button>` : '',
-      onSubmit: (v) => { Store.upsert('categories', { ...(c ? { id: c.id } : {}), ...v }); refresh('Category saved'); } });
-    if (c) $('#delCat').onclick = () => { if (S().transactions.some((t) => t.categoryId === c.id)) return toast('Category is in use'); Store.remove('categories', c.id); delete S().budgets[c.id]; Store.save(); closeModal(); refresh('Category deleted'); };
+      onSubmit: (v, base) => saveEdit((draft) => { Edit.upsert(draft, 'categories', { ...(c ? { id: c.id } : {}), ...v }); }, base, 'Category saved') });
+    if (c) $('#delCat').onclick = async (event) => {
+      const button = event.currentTarget;
+      if (S().transactions.some((t) => t.categoryId === c.id)) return toast('Category is in use');
+      button.disabled = true;
+      try {
+        await saveEdit((draft) => { Edit.remove(draft, 'categories', c.id); delete draft.budgets[c.id]; }, deleteBase, 'Category deleted');
+        if (button.isConnected) closeModal();
+      } catch (error) { if (button.isConnected) UI.saveError(error); }
+      finally { button.disabled = false; }
+    };
   }
   function debtForm(d) {
     form({ title: d ? 'Edit debt' : 'Add debt',
@@ -432,11 +477,10 @@
         { name: 'minPayment', label: 'Minimum monthly payment', type: 'number', value: d && d.minPayment, required: true, min: 0, half: true },
         { name: 'dueDay', label: 'Due day of month', type: 'number', value: (d && d.dueDay) || 15, required: true, min: 1, step: 1, half: true },
         { name: 'overdue', label: 'Currently overdue / in collections', type: 'checkbox', value: d && d.overdue },
-      ], onSubmit: (v) => {
+      ], onSubmit: (v, base) => {
         if (v.dueDay < 1 || v.dueDay > 31) { toast('Due day must be 1–31'); return false; }
         const tip = v.apr > 0 && v.minPayment <= (v.balance * v.apr) / 1200 ? ' ⚠️ Minimum doesn’t cover interest!' : '';
-        Store.upsert('debts', { ...(d ? { id: d.id, original: Math.max(+d.original || 0, v.balance) } : { original: v.balance }), ...v });
-        refresh((d ? 'Debt saved' : 'Debt added — add another or continue') + tip);
+        return saveEdit((draft) => { Edit.upsert(draft, 'debts', { ...(d ? { id: d.id, original: Math.max(+d.original || 0, v.balance) } : { original: v.balance }), ...v }); }, base, (d ? 'Debt saved' : 'Debt added — add another or continue') + tip);
       } });
   }
   function goalForm(g, emergency) {
@@ -447,7 +491,7 @@
       { name: 'deadline', label: 'Target date (optional)', type: 'date', value: g && g.deadline, half: true },
       { name: 'target', label: 'Target amount', type: 'number', value: g ? g.target : emergency ? Math.round((avg * 3) / 1000) * 1000 || 60000 : '', required: true, min: 1, half: true },
       { name: 'saved', label: 'Already saved', type: 'number', value: g ? g.saved : 0, min: 0, half: true },
-    ], onSubmit: (v) => { Store.upsert('goals', { ...(g ? { id: g.id } : { emergency: !!emergency }), ...v }); refresh('Goal saved'); } });
+    ], onSubmit: (v, base) => saveEdit((draft) => { Edit.upsert(draft, 'goals', { ...(g ? { id: g.id } : { emergency: !!emergency }), ...v }); }, base, 'Goal saved') });
   }
   function billForm(b) {
     form({ title: b ? 'Edit bill' : 'Add bill / subscription', fields: [
@@ -457,9 +501,9 @@
       { name: 'categoryId', label: 'Category', type: 'select', options: catOpts('expense'), value: (b && b.categoryId) || (Store.catByName('Housing') || {}).id },
       { name: 'accountId', label: 'Paid from', type: 'select', options: accOpts(), value: b && b.accountId },
       { name: 'subscription', label: 'This is a subscription (Netflix, Spotify…)', type: 'checkbox', value: b && b.subscription },
-    ], onSubmit: (v) => {
+    ], onSubmit: (v, base) => {
       if (v.dueDay < 1 || v.dueDay > 31) { toast('Due day must be 1–31'); return false; }
-      Store.upsert('bills', { ...(b ? { id: b.id } : { paid: {} }), ...v }); refresh(b ? 'Bill saved' : 'Bill added — add another or continue');
+      return saveEdit((draft) => { Edit.upsert(draft, 'bills', { ...(b ? { id: b.id } : { paid: {} }), ...v }); }, base, b ? 'Bill saved' : 'Bill added — add another or continue');
     } });
     // Smart category guess from the bill name (until the user picks one themselves)
     const f = $('#mform'); let touched = !!b;
@@ -479,7 +523,7 @@
       { name: 'name', label: 'Account name', value: a && a.name, required: true, placeholder: 'e.g. BDO Savings, GCash' },
       { name: 'type', label: 'Type', type: 'select', options: [['bank', '🏦 Bank'], ['ewallet', '📱 E-wallet'], ['cash', '💵 Cash'], ['other', '📁 Other']], value: a && a.type },
       { name: 'opening', label: 'Current balance', type: 'number', value: a ? a.opening : '', placeholder: '0' },
-    ], onSubmit: (v) => { Store.upsert('accounts', { ...(a ? { id: a.id } : {}), ...v }); refresh('Account saved'); } });
+    ], onSubmit: (v, base) => saveEdit((draft) => { Edit.upsert(draft, 'accounts', { ...(a ? { id: a.id } : {}), ...v }); }, base, 'Account saved') });
   }
 
   function affordResult(v) {
@@ -502,27 +546,77 @@
       <div class="list" style="margin-top:8px">${checks.map(([ok, t]) => `<div class="item"><span>${ok ? '✅' : '❌'}</span><div class="grow">${t}</div></div>`).join('')}</div>
       <div class="row-actions" style="margin-top:12px"><button class="btn ghost" id="toWish">Add to 24h wishlist</button><button class="btn primary" id="okBtn">Got it</button></div>`, (b2) => {
       $('#okBtn', b2).onclick = closeModal;
-      $('#toWish', b2).onclick = () => { S().wishlist.push({ id: Store.uid(), name: v.name || 'Item', price: v.price, added: Date.now() }); Store.save(); closeModal(); refresh('Added to wishlist'); };
+      const base = Store.snapshot();
+      $('#toWish', b2).onclick = async (event) => {
+        const button = event.currentTarget; button.disabled = true;
+        try { await saveEdit((draft) => { draft.wishlist.push({ id: Store.uid(), name: v.name || 'Item', price: v.price, added: Date.now() }); }, base, 'Added to wishlist'); if (button.isConnected) closeModal(); }
+        catch (error) { if (button.isConnected) UI.saveError(error); }
+        finally { button.disabled = false; }
+      };
     });
   }
 
-  function importCsv(txt, acc) {
+  function importCsv(draft, txt, acc) {
+    if (!S().accounts.some((account) => account.id === acc)) { toast('Account is no longer available.'); return false; }
     const lines = txt.trim().split(/\r?\n/); if (lines.length < 2) return 0;
     const split = (l) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"').trim());
     const head = split(lines[0]).map((h) => h.toLowerCase());
     const di = head.findIndex((h) => h.includes('date')), ni = head.findIndex((h) => /desc|note|details|particular/.test(h)), ai = head.findIndex((h) => h.includes('amount')), ci = head.findIndex((h) => h.includes('category'));
-    if (di < 0 || ai < 0) { toast('CSV needs Date and Amount columns'); return 0; }
+    if (di < 0 || ai < 0) { toast('CSV needs Date and Amount columns'); return false; }
     let n = 0;
     lines.slice(1).forEach((l) => {
       const c = split(l); const amt = parseFloat(String(c[ai]).replace(/[^\d.-]/g, '')); const d = new Date(c[di]);
       if (!isFinite(amt) || isNaN(d)) return;
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const cat = ci >= 0 ? S().categories.find((x) => x.name.toLowerCase() === String(c[ci]).toLowerCase()) : null;
-      S().transactions.push({ id: Store.uid(), type: amt < 0 ? 'expense' : 'income', amount: Math.abs(amt), categoryId: cat ? cat.id : null, accountId: acc, toAccountId: null, date: iso, note: ni >= 0 ? c[ni] : '' });
+      const cat = ci >= 0 ? draft.categories.find((x) => x.name.toLowerCase() === String(c[ci]).toLowerCase()) : null;
+      draft.transactions.push({ id: Store.uid(), type: amt < 0 ? 'expense' : 'income', amount: Math.abs(amt), categoryId: cat ? cat.id : null, accountId: acc, toAccountId: null, date: iso, note: ni >= 0 ? c[ni] : '' });
       n++;
     });
-    Store.save(); return n;
+    return n;
   }
+
+  function paintSync() {
+    const panel = $('#accountSync');
+    if (!panel || !sync) return;
+    const { session, active, head, busy, issue, syncing, initializing, pending, conflict, lastSync } = sync.state();
+    const button = (action, label, style = 'ghost') => `<button class="btn sm ${style}" type="button" data-action="${action}" ${busy ? 'disabled' : ''}>${label}</button>`;
+    const status = conflict ? 'Sync paused for review.' : issue === 'auth' ? 'Sign in again with the same Google account.' : issue === 'network' ? 'Offline or service unavailable. Edits stay on this device.' : issue === 'pending' ? 'Some edits haven’t synced yet.' : issue === 'reauth' ? 'Confirm with the same Google account.' : issue === 'validation' ? 'This budget exceeds sync limits or contains unsupported values.' : issue === 'initializing' ? 'Retry the original setup choice to finish.' : issue ? 'Sync could not finish. Try again.' : syncing || busy ? 'Syncing…' : active && lastSync ? `Last synced ${new Date(lastSync).toLocaleString()}` : active ? 'Ready to sync.' : session ? 'Choose how to start.' : '';
+    const heading = active ? 'Cloud budget' : 'Guest budget';
+    const details = session ? `<p class="muted">${esc(session.email || 'Google account')}</p>` : '';
+    let controls;
+    if (active) {
+      controls = `${button('syncNow', 'Sync now')}${button('syncSignOut', 'Sign out')}${sync.deleteAccount ? button('syncDelete', 'Delete PesoPath account', 'danger') : ''}`;
+      if (conflict) {
+        const labels = conflict.keys.map(({ kind, id }) => (Array.isArray(S()[kind]) ? S()[kind].find((row) => row.id === id)?.name : null) || `${kind}: ${id}`);
+        controls += `</div><p>Review: ${labels.map(esc).join(', ')}</p><div class="row-actions">${button('syncExport', 'Export local copy')}${button('syncCloud', 'Use cloud copy')}`;
+      }
+    } else if (session) {
+      if (initializing && head) controls = initializing === 'blank' ? button('syncBlank', 'Retry blank budget', 'primary') : button('syncUpload', 'Retry upload', 'primary');
+      else controls = head?.hasWorkspace ? button('syncOpen', 'Open cloud budget', 'primary') : head ? `${S().settings.onboard.demo ? '' : button('syncUpload', 'Upload my budget', 'primary')}${button('syncBlank', 'Start blank')}` : button('syncRetry', 'Try again');
+      controls += button('syncSignOut', 'Sign out');
+    } else controls = button('syncSignIn', 'Continue with Google', 'primary');
+    const markup = `<h3>Account &amp; sync</h3><p><b>${heading}</b></p>${details}<p id="syncStatus" class="muted" role="status">${esc(status)}${pending ? ` · ${pending} edit batch(es) waiting` : ''}</p><p class="muted">Google signs you in. Supabase stores synced records, including notes. Sync is not end-to-end encrypted. Your Guest budget stays separate.</p><div class="row-actions">${controls}</div>`;
+    if (panel.dataset.content !== markup) { panel.innerHTML = markup; panel.dataset.content = markup; }
+  }
+  function accountNotice(title, message, action, label) {
+    openModal(title, `<p>${esc(message)}</p><div class="row-actions"><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="button" data-action="syncExport">Export local copy</button><button class="btn danger" type="button" data-action="${action}">${label}</button></div>`, (body) => {
+      $('[data-close]', body).onclick = closeModal;
+    });
+  }
+  Object.assign(A, {
+    syncSignIn: () => sync.startSignIn(), syncRetry: () => sync.resume(), syncOpen: () => sync.openExisting(),
+    syncUpload: () => confirm('Upload this Guest budget, including financial records and notes? The Guest copy will stay on this device.', () => sync.uploadGuest(), 'Upload my budget'),
+    syncBlank: () => sync.createBlank(), syncNow: () => sync.syncNow(), syncExport: () => A.exportJson(),
+    syncCloud: () => accountNotice('Use cloud copy', 'This replaces the local cloud budget and discards all pending edits. Export a copy first if needed.', 'syncReplace', 'Replace with cloud copy'),
+    syncReplace: async () => { closeModal(); await sync.useCloud(); },
+    syncSignOut: async () => {
+      await sync.signOut();
+      if (sync.state().issue === 'pending') accountNotice('Sign out with pending edits?', 'Stay signed in to sync later, or export a copy. Discarding removes pending changes from this device.', 'syncDiscard', 'Discard & sign out');
+    },
+    syncDiscard: async () => { closeModal(); await sync.signOut(true); },
+    syncDelete: () => accountNotice('Delete PesoPath account?', 'This deletes your active cloud budget, not your Google account. Export a copy first. You’ll need to sign in to the same Google account again.', 'syncConfirmDelete', 'Confirm with Google'),
+    syncConfirmDelete: async () => { closeModal(); await sync.deleteAccount(); },
+  });
 
   function bindSettings() {
     $('#settingsPrivacyBtn').onclick = togglePrivacy;
@@ -542,28 +636,44 @@
     $('#settingsReduceMotion').onchange = (event) => {
       S().settings.reduceMotion = event.target.checked; Store.save(); syncDisplaySettings();
     };
-    $('#settingsForm').onsubmit = (e) => {
-      e.preventDefault(); const f = e.target.elements, st = S().settings;
-      st.name = f.name.value.trim(); st.currency = f.currency.value.trim() || '₱';
-      st.monthlyIncome = Number(f.monthlyIncome.value) || 0;
-      const pd = f.paydays.value.split(',').map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 31);
-      st.paydays = pd.length ? pd : [15, 30];
-      st.strategy = f.strategy.value; st.extra = Number(f.extra.value) || 0; st.starterEF = Number(f.starterEF.value) || 0; st.rollover = f.rollover.checked;
-      Store.save(); refresh('Preferences saved');
+    const form = $('#settingsForm'), submit = $('button[type=submit], button:not([type])', form);
+    preferencesBase = Store.snapshot();
+    settingsDirty = false;
+    form.oninput = () => { settingsDirty = true; };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const f = form.elements, base = preferencesBase;
+      submit.disabled = true;
+      try {
+        await saveEdit(({ settings: st }) => {
+          st.name = f.name.value.trim(); st.currency = f.currency.value.trim() || '₱';
+          st.monthlyIncome = Number(f.monthlyIncome.value) || 0;
+          const pd = f.paydays.value.split(',').map((x) => parseInt(x, 10)).filter((x) => x >= 1 && x <= 31);
+          st.paydays = pd.length ? pd : [15, 30];
+          st.strategy = f.strategy.value; st.extra = Number(f.extra.value) || 0; st.starterEF = Number(f.starterEF.value) || 0; st.rollover = f.rollover.checked;
+        }, base, 'Preferences saved');
+      } catch (error) { if (form.isConnected) UI.saveError(error); }
+      finally { submit.disabled = false; }
     };
   }
 
   /* ---------- Events ---------- */
+  async function runAction(el) {
+    const action = el.dataset.action;
+    if (document.body.dataset.locked || !Object.prototype.hasOwnProperty.call(A, action)) return;
+    try { await A[action](el.dataset.id, el); }
+    catch (error) { UI.saveError(error); }
+  }
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-action]');
     if (!el || el.tagName === 'SELECT' || el.type === 'range') return;
-    const fn = A[el.dataset.action]; if (!fn) return;
     if (el.tagName === 'A') e.preventDefault();
-    fn(el.dataset.id, el);
+    void runAction(el);
   });
   document.addEventListener('change', (e) => {
     const el = e.target;
-    if (el.matches('select[data-action]')) A[el.dataset.action](el.dataset.id, el);
+    if (el.matches('select[data-action]')) void runAction(el);
     if (el.matches('[data-filter]')) { ui.txFilter = { ...(ui.txFilter || { type: '', cat: '', q: '' }), [el.dataset.filter]: el.value }; render(); }
     if (el.matches('input[type=range][data-action="simExtra"]')) { ui.simExtra = Number(el.value); render(); }
   });
@@ -623,7 +733,26 @@
   Guide.init({ ui, render, A });
   mountNavigation();
   render();
-  const boot = () => { if (S().settings.onboard.welcome) Guide.welcome(); };
+  let displayedScope = Store.scope();
+  async function enableAccountSync(options) {
+    if (sync) return;
+    sync = AccountSync.create({ ...options, canShow: () => !document.body.dataset.locked, onChange: (_status, changed) => {
+      if (displayedScope !== Store.scope()) {
+        displayedScope = Store.scope();
+        Guide.workspaceChanged();
+        if (UI.isModalOpen()) closeModal();
+        $('#toast').textContent = '';
+        delete ui.txFilter;
+        delete ui.simExtra;
+        render();
+      } else if (changed && !(route() === 'settings' && settingsDirty)) render();
+      else paintSync();
+    } });
+    render();
+    await sync.resume();
+  }
+  const boot = () => { if (S().settings.onboard.welcome && !Store.inAccount()) Guide.welcome(); if (sync) void sync.resume(); };
   if (S().settings.pin) lock(boot); else boot();
-  window.PesoPath = { Store, DebtEngine, Installments, Guide, render };
+  window.PesoPath = { Store, DebtEngine, Installments, Guide, render, enableAccountSync };
+  window.addEventListener('hashchange', () => { displayedScope = Store.scope(); });
 })();

@@ -1,9 +1,11 @@
 /* PesoPath — data store (localStorage) */
 const Store = (() => {
   const KEY = 'pesopath:v1';
-  let state = null;
-
-  const uid = () => Math.random().toString(36).slice(2, 10);
+  let state = null, guest = null, account = null, workspace = 0;
+  const deviceKeys = ['name', 'theme', 'palette', 'accent', 'surfaceStyle', 'reduceMotion', 'privacy', 'pin'];
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+  const fail = (code) => { throw Object.assign(new Error('Unable to save this change.'), { code }); };
+  const uid = () => account ? SyncEngine.uuid() : Math.random().toString(36).slice(2, 10);
   const pad = (n) => String(n).padStart(2, '0');
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const monthKey = (iso) => iso.slice(0, 7);
@@ -179,16 +181,69 @@ const Store = (() => {
   function load() {
     try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { state = null; }
     if (!state || state.version !== 1) { state = emptyState({ welcome: true }); firstRun = true; }
-    migrate(state); save();
+    guest = migrate(state); save();
     return state;
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
-  /** reset('demo') loads demo data; reset('empty') starts a fresh guided setup */
+  function save() {
+    if (account) {
+      const latest = JSON.parse(localStorage.getItem(KEY));
+      if (!latest || latest.version !== 1) fail('storage');
+      for (const key of deviceKeys) latest.settings[key] = state.settings[key];
+      localStorage.setItem(KEY, JSON.stringify(latest));
+      guest = latest;
+    } else {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      guest = state;
+    }
+  }
   function reset(mode) {
+    if (account) fail('workspace');
+    workspace++;
     state = mode === 'demo' ? seed() : emptyState({ active: true, panel: true });
     save();
   }
-  function replace(newState) { state = migrate(newState); save(); }
+  function replace(newState) {
+    if (account) fail('workspace');
+    workspace++;
+    state = migrate(newState); save();
+  }
+  function showAccount(binding, records) {
+    if (account !== binding) workspace++;
+    state = SyncData.composeBudget(state, records);
+    account = binding;
+  }
+  function showGuest(binding) {
+    if (account !== binding) return;
+    workspace++;
+    account = null;
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY));
+      state = saved?.version === 1 ? migrate(saved) : guest;
+    } catch { state = guest; }
+  }
+  const scope = () => workspace;
+  const inAccount = () => !!account;
+  const snapshot = () => ({ scope: workspace, data: account ? clone(state) : null });
+  const blankBudget = () => emptyState({ active: false, finished: true });
+  async function commit(mutate, { base = snapshot() } = {}) {
+    if (base.scope !== workspace) fail('workspace');
+    const binding = account;
+    const draft = clone(binding ? base.data : state);
+    const value = mutate(draft);
+    if (value === false) return false;
+    if (binding) {
+      await binding.persist(draft, base.data);
+      if (account !== binding) fail('workspace');
+      if (draft.settings.name !== base.data.settings.name) {
+        state.settings.name = draft.settings.name;
+        save();
+      }
+    } else {
+      localStorage.setItem(KEY, JSON.stringify(draft));
+      state = guest = draft;
+    }
+    return value;
+  }
 
   /* ---------- Selectors ---------- */
   const get = () => state;
@@ -245,60 +300,61 @@ const Store = (() => {
   }
 
   /* ---------- Mutations ---------- */
-  function upsert(coll, item) {
-    const list = state[coll];
+  function upsert(draft, coll, item) {
+    const list = draft[coll];
     if (item.id) { const i = list.findIndex((x) => x.id === item.id); if (i >= 0) list[i] = { ...list[i], ...item }; else list.push(item); }
     else { item.id = uid(); list.push(item); }
-    save(); return item;
+    return item;
   }
-  function remove(coll, id) {
+  function remove(draft, coll, id) {
     if (coll === 'transactions') {
-      const t = state.transactions.find((x) => x.id === id);
-      if (t && t.debtId) { const d = state.debts.find((x) => x.id === t.debtId); if (d) d.balance += t.amount; }
-      if (t && t.goalId) { const g = state.goals.find((x) => x.id === t.goalId); if (g) g.saved = Math.max(0, g.saved - t.amount); }
-      if (t && t.installmentId) { const it = state.installments.find((x) => x.id === t.installmentId); if (it) it.paidTerms = Math.max(0, it.paidTerms - (t.instTerms || 1)); }
+      const t = draft.transactions.find((x) => x.id === id);
+      if (t?.billId && t.billMonth) {
+        const bill = draft.bills.find((row) => row.id === t.billId);
+        if (bill?.paid) delete bill.paid[t.billMonth];
+      }
+      if (t && t.debtId) { const d = draft.debts.find((x) => x.id === t.debtId); if (d) d.balance += t.amount; }
+      if (t && t.goalId) { const g = draft.goals.find((x) => x.id === t.goalId); if (g) g.saved = Math.max(0, g.saved - t.amount); }
+      if (t && t.installmentId) { const it = draft.installments.find((x) => x.id === t.installmentId); if (it) it.paidTerms = Math.max(0, it.paidTerms - (t.instTerms || 1)); }
     }
-    state[coll] = state[coll].filter((x) => x.id !== id);
-    save();
+    draft[coll] = draft[coll].filter((x) => x.id !== id);
   }
-  function payDebt(debtId, amount, accountId, date) {
-    const d = state.debts.find((x) => x.id === debtId); if (!d) return;
+  function payDebt(draft, debtId, amount, accountId, date) {
+    const d = draft.debts.find((x) => x.id === debtId); if (!d) return;
     const amt = Math.min(amount, d.balance);
     d.balance = Math.round((d.balance - amt) * 100) / 100;
     d.overdue = false;
-    const c = catByName('Debt Payment');
-    state.transactions.push({ id: uid(), type: 'expense', amount: amt, categoryId: c ? c.id : null, accountId, toAccountId: null, date: date || todayISO(), note: `Payment – ${d.name}`, debtId });
-    save();
+    const c = draft.categories.find((c) => c.name === 'Debt Payment');
+    draft.transactions.push({ id: uid(), type: 'expense', amount: amt, categoryId: c ? c.id : null, accountId, toAccountId: null, date: date || todayISO(), note: `Payment – ${d.name}`, debtId });
   }
-  function payInstallment(id, count, accountId, date) {
-    const it = state.installments.find((x) => x.id === id); if (!it) return;
+  function payInstallment(draft, id, count, accountId, date) {
+    const it = draft.installments.find((x) => x.id === id); if (!it) return;
     const n = Math.max(1, Math.min(count, it.terms - it.paidTerms)); if (n <= 0) return;
     const from = it.paidTerms + 1;
     it.paidTerms += n;
-    const c = catByName('Installments');
-    state.transactions.push({ id: uid(), type: 'expense', amount: +it.monthly * n, categoryId: c ? c.id : null, accountId: accountId || it.accountId, toAccountId: null, date: date || todayISO(),
+    const c = draft.categories.find((c) => c.name === 'Installments');
+    draft.transactions.push({ id: uid(), type: 'expense', amount: +it.monthly * n, categoryId: c ? c.id : null, accountId: accountId || it.accountId, toAccountId: null, date: date || todayISO(),
       note: `${it.name} ${n === 1 ? from : from + '–' + (from + n - 1)}/${it.terms}`, installmentId: id, instTerms: n });
-    save();
   }
-  function contributeGoal(goalId, amount, accountId, date) {
-    const g = state.goals.find((x) => x.id === goalId); if (!g) return;
+  function contributeGoal(draft, goalId, amount, accountId, date) {
+    const g = draft.goals.find((x) => x.id === goalId); if (!g) return;
     g.saved = (Number(g.saved) || 0) + amount;
-    const c = catByName('Savings');
-    state.transactions.push({ id: uid(), type: 'expense', amount, categoryId: c ? c.id : null, accountId, toAccountId: null, date: date || todayISO(), note: `Saved to ${g.name}`, goalId });
-    save();
+    const c = draft.categories.find((c) => c.name === 'Savings');
+    draft.transactions.push({ id: uid(), type: 'expense', amount, categoryId: c ? c.id : null, accountId, toAccountId: null, date: date || todayISO(), note: `Saved to ${g.name}`, goalId });
   }
-  function payBill(billId, ym) {
-    const b = state.bills.find((x) => x.id === billId); if (!b) return;
+  function payBill(draft, billId, ym) {
+    const b = draft.bills.find((x) => x.id === billId); if (!b || b.paid?.[ym]) return false;
     b.paid = b.paid || {};
     b.paid[ym] = true;
-    state.transactions.push({ id: uid(), type: 'expense', amount: b.amount, categoryId: b.categoryId, accountId: b.accountId || (state.accounts[0] && state.accounts[0].id), toAccountId: null, date: dateIn(ym, Math.min(b.dueDay, new Date().getDate())), note: b.name });
-    save();
+    draft.transactions.push({ id: uid(), type: 'expense', amount: b.amount, categoryId: b.categoryId ?? null, accountId: b.accountId || draft.accounts[0]?.id || null, toAccountId: null, date: dateIn(ym, Math.min(b.dueDay, new Date().getDate())), note: b.name, billId, billMonth: ym });
   }
 
   return {
     APPEARANCE, load, save, reset, replace, get, uid, todayISO, monthKey, shiftMonth, dateIn, isFirstRun: () => firstRun,
     cat, catByName, acct, accountBalance, totalAssets, liquid, totalDebt, installmentBalance, installmentMonthly, netWorth,
     txInMonth, monthTotals, expectedIncome, spendByCategory, budgetFor, avgMonthlyExpense,
-    upsert, remove, payDebt, payInstallment, contributeGoal, payBill,
+    commit, scope, snapshot, inAccount, showAccount, showGuest, blankBudget,
+    edit: { upsert, remove, payDebt, payInstallment, contributeGoal, payBill },
+    upsert(coll, item) { if (account) fail('workspace'); const result = upsert(state, coll, item); save(); return result; },
   };
 })();

@@ -15,7 +15,17 @@ const Guide = (() => {
 
   const S = () => Store.get();
   const ob = () => S().settings.onboard;
-  const save = () => Store.save();
+  const save = () => { if (!Store.inAccount()) Store.save(); };
+  const forWorkspace = (fn) => {
+    const scope = Store.scope();
+    return (...args) => { if (scope === Store.scope()) fn(...args); };
+  };
+  function workspaceChanged() {
+    pending = queuedNext = prevDone = null;
+    clearSpot();
+    $('#guideDrawer').hidden = true;
+    $('#guideNext').hidden = true;
+  }
 
   /* ---------- Step definitions (ordered by priority) ---------- */
   const GROUPS = {
@@ -188,16 +198,17 @@ const Guide = (() => {
   /* ---------- Start a step ---------- */
   function start(id) {
     const st = byId(id); if (!st) return;
-    if (isLocked(st)) { const need = byId(st.needs.find((n) => !isComplete(byId(n)))); UI.toast(`First: ${need.title}`); return start(need.id); }
+    if (!Store.inAccount() && isLocked(st)) { const need = byId(st.needs.find((n) => !isComplete(byId(n)))); UI.toast(`First: ${need.title}`); return start(need.id); }
     $('#guideDrawer').hidden = true; $('#guideNext').hidden = true; clearSpot();
-    if (!ob().active) { ob().active = true; ob().finished = false; save(); }
+    if (!ob().active && !Store.inAccount()) { ob().active = true; ob().finished = false; save(); }
+    if (Store.inAccount()) { st.start?.(); return; }
     pending = st;
     if (UI.isModalOpen()) UI.closeModal();
     pending = st;
     if (st.start) { st.start(); renderChrome(); return; }
     if (st.prep) st.prep(ctx.ui);
     if (location.hash !== '#/' + st.route) location.hash = '#/' + st.route; else ctx.render();
-    setTimeout(() => waitFor(st.target, (el) => spot(el, st)), 60);
+    setTimeout(forWorkspace(() => waitFor(st.target, forWorkspace((el) => spot(el, st)))), 60);
   }
 
   /* ---------- Form highlighting ---------- */
@@ -228,7 +239,7 @@ const Guide = (() => {
   }
   function onModalClose() {
     pending = null;
-    if (queuedNext) { const q = queuedNext; queuedNext = null; setTimeout(() => showNext(q), 150); }
+    if (queuedNext) { const q = queuedNext; queuedNext = null; setTimeout(forWorkspace(() => showNext(q)), 150); }
   }
 
   /* ---------- Completion detection ---------- */
@@ -239,8 +250,8 @@ const Guide = (() => {
       const fresh = [...nowDone].filter((id) => !prevDone.has(id));
       if (fresh.length) {
         const st = byId(fresh[fresh.length - 1]);
-        if (!nextStep() && progress().done === progress().total) { prevDone = nowDone; setTimeout(finish, 300); renderChrome(); return; }
-        if (UI.isModalOpen()) queuedNext = st; else setTimeout(() => showNext(st), 150);
+        if (!nextStep() && progress().done === progress().total) { prevDone = nowDone; setTimeout(forWorkspace(finish), 300); renderChrome(); return; }
+        if (UI.isModalOpen()) queuedNext = st; else setTimeout(forWorkspace(() => showNext(st)), 150);
       }
     }
     prevDone = nowDone;
@@ -278,6 +289,7 @@ const Guide = (() => {
 
   /* ---------- Welcome (first launch) ---------- */
   function welcome() {
+    if (Store.inAccount()) return;
     UI.openModal('Welcome to PesoPath', `<div class="welcome"><div class="big">🌿</div><h2>Plan today. Be debt-free tomorrow.</h2>
       <p class="muted">Track spending, build a budget, and get a clear plan for which debts to pay first.</p></div>
       <div class="choice">
@@ -292,7 +304,7 @@ const Guide = (() => {
 
   function skip(id) { ob().skipped[id] = true; save(); clearSpot(); ctx.render(); }
   function markDone(id) { ob().done[id] = true; save(); }
-  function restart() { Object.assign(ob(), { active: true, finished: false, skipped: {}, welcome: false }); save(); prevDone = null; ctx.render(); openPanel(); }
+  function restart() { if (Store.inAccount()) return; Object.assign(ob(), { active: true, finished: false, skipped: {}, welcome: false }); save(); prevDone = null; ctx.render(); openPanel(); }
   function stop() { Object.assign(ob(), { active: false, finished: true }); save(); clearSpot(); $('#guideNext').hidden = true; renderChrome(); UI.toast('Guide turned off — restart it anytime in Settings'); }
 
   /* ---------- Init ---------- */
@@ -319,5 +331,5 @@ const Guide = (() => {
     if (ob().panel && isActive()) $('#guideDrawer').hidden = false;
   }
 
-  return { init, afterRender, start, welcome, checklistHtml, heroHtml, progress, isActive, markDone, restart, openPanel, nextStep };
+  return { init, afterRender, workspaceChanged, start, welcome, checklistHtml, heroHtml, progress, isActive, markDone, restart, openPanel, nextStep };
 })();
