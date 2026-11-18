@@ -69,13 +69,13 @@
     </main>
   </div>
 
-  <nav class="bottom-nav app-surface" id="bottomNav" aria-label="Main navigation"></nav>
-
-  <!-- Setup guide: floating button, checklist drawer, spotlight layer, "next step" card -->
-  <button class="guide-fab" id="guideFab" hidden></button>
+  <div class="bottom-controls">
+    <div class="guide-next" id="guideNext" hidden></div>
+    <button class="guide-fab" id="guideFab" hidden></button>
+    <nav class="bottom-nav app-surface" id="bottomNav" aria-label="Main navigation"></nav>
+  </div>
   <aside class="guide-drawer" id="guideDrawer" aria-label="Setup guide" hidden></aside>
   <div class="spot-layer" id="spotLayer" hidden></div>
-  <div class="guide-next" id="guideNext" hidden></div>
 
   <div class="modal-backdrop" id="modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">

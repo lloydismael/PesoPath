@@ -66,7 +66,7 @@ a { color: var(--primary); }
 .stat.hero.rose { background: linear-gradient(135deg, #a51638, #8f1515); }
 .pos { color: var(--ok); } .neg { color: var(--bad); }
 
-.dashboard-stack { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.dashboard-stack { display: grid; gap: 16px; overflow-wrap: break-word; overflow-wrap: anywhere; }
 .dashboard-lead { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .dashboard-stack h2 { font-size: 1rem; }
 .dashboard-stack .demo-banner { margin-bottom: 0; }
@@ -79,7 +79,7 @@ a { color: var(--primary); }
 .dashboard-figures dt { color: var(--muted); font-size: .875rem; }
 .dashboard-figures dd { margin: 4px 0 0; font-size: 1.125rem; font-weight: 650; }
 .dashboard-figures dd small { display: block; font-weight: 400; }
-.due-item .title { white-space: normal; }
+.item.due-item .title { white-space: normal; overflow: visible; }
 .due-item .btn { flex: none; min-width: 48px; }
 .due-amount { display: block; margin-top: 3px; }
 .view-details { margin-top: 12px; }
@@ -414,26 +414,38 @@ body.modal-open .guide-next, body.modal-open .spot-layer { display: none; }
 .month-picker.app-surface { border-radius: var(--control-radius); }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  @media (not (prefers-reduced-transparency: reduce)) and (not (forced-colors: active)) {
-    :root[data-surface="glass"] .app-surface {
-      background-color: var(--surface-glass);
-      background-image: radial-gradient(ellipse at 86% 115%, var(--surface-tint), transparent 72%);
-      border-color: var(--surface-edge);
-      box-shadow: inset 0 1px 0 var(--surface-highlight), var(--surface-shadow);
-      -webkit-backdrop-filter: var(--surface-blur);
-      backdrop-filter: var(--surface-blur);
-    }
+  :root[data-surface="glass"] .app-surface {
+    background-color: var(--surface-glass);
+    background-image: radial-gradient(ellipse at 86% 115%, var(--surface-tint), transparent 72%);
+    border-color: var(--surface-edge);
+    box-shadow: inset 0 1px 0 var(--surface-highlight), var(--surface-shadow);
+    -webkit-backdrop-filter: var(--surface-blur);
+    backdrop-filter: var(--surface-blur);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root[data-surface="glass"] .app-surface {
+    background: var(--surface-solid);
+    border-color: var(--line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
 @media (max-width: 780px), (orientation: landscape) and (max-height: 500px) {
   .app { grid-template-columns: 1fr; }
   .sidebar { display: none; }
-  .main { padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
-  .bottom-nav.app-surface {
-    display: flex; position: fixed; z-index: 40;
+  .main, .ios-app .main { padding-bottom: calc(120px + 1.5rem + env(safe-area-inset-bottom, 0px)); }
+  .bottom-controls {
+    display: grid; gap: 8px; position: fixed; z-index: 45;
     left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px));
-    bottom: max(8px, env(safe-area-inset-bottom, 0px)); width: auto; max-width: 540px; margin-inline: auto;
+    bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-width: 540px; margin-inline: auto;
+    pointer-events: none;
+  }
+  .bottom-controls > * { pointer-events: auto; }
+  .bottom-nav.app-surface {
+    display: flex; position: static;
     align-items: stretch; padding: 4px; border: 1px solid var(--line); border-radius: 21px;
   }
   .bottom-nav.app-surface a {
@@ -443,9 +455,10 @@ body.modal-open .guide-next, body.modal-open .spot-layer { display: none; }
   }
   .bottom-nav.app-surface a span { font-size: inherit; overflow-wrap: anywhere; max-width: 100%; }
   .bottom-nav.app-surface a.active { color: var(--primary); font-weight: 700; box-shadow: inset 0 0 0 1px var(--primary); }
-  .guide-fab { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
-  .guide-next { bottom: calc(142px + env(safe-area-inset-bottom, 0px)); }
-  .toast { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+  .bottom-controls .guide-fab, .bottom-controls .guide-next { position: static; }
+  .bottom-controls .guide-fab { justify-self: end; }
+  .bottom-controls .guide-next { transform: none; justify-self: center; max-width: 100%; }
+  .toast { bottom: calc(66px + 1.5rem + env(safe-area-inset-bottom, 0px)); }
 }
 
 @media (prefers-reduced-motion: no-preference) {

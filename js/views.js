@@ -66,10 +66,12 @@ const Views = (() => {
       <div class="row-actions"><button class="icon-btn" data-action="editTx" data-id="${t.id}" aria-label="Edit transaction ${esc(t.note || label)}" title="Edit">✎</button><button class="icon-btn" data-action="delTx" data-id="${t.id}" aria-label="Delete transaction ${esc(t.note || label)}" title="Delete">🗑</button></div></div>`;
   }
 
-  function payButton(b) {
-    if (b.kind === 'bill') return `<button class="btn sm" data-action="payBill" data-id="${b.id}" data-ym="${b.ym}">Pay</button>`;
-    if (b.kind === 'inst') return `<button class="btn sm ${b.overdue ? 'danger' : ''}" data-action="payInst" data-id="${b.id}">Pay</button>`;
-    return `<button class="btn sm" data-action="payDebt" data-id="${b.id}">Pay</button>`;
+  function dueRow(b) {
+    const [kind, action] = { bill: ['Bill', 'payBill'], debt: ['Debt', 'payDebt'], inst: ['Installment', 'payInst'] }[b.kind];
+    const timing = b.overdue ? 'Overdue' : b.inDays === 0 ? 'Due today' : `In ${b.inDays} ${b.inDays === 1 ? 'day' : 'days'}`;
+    return `<div class="item due-item"><div class="grow"><div class="title">${esc(b.name)}</div>
+      <small>${kind} · <span class="${b.overdue ? 'neg' : ''}">${timing}</span></small><b class="due-amount">${money(b.amount)}</b></div>
+      <button class="btn sm ${b.overdue ? 'danger' : ''}" data-action="${action}" data-id="${b.id}" ${b.kind === 'bill' ? `data-ym="${b.ym}"` : ''} aria-label="Pay ${kind.toLowerCase()}: ${esc(b.name)}">Pay</button></div>`;
   }
 
   /* ---------- Dashboard ---------- */
@@ -114,7 +116,7 @@ const Views = (() => {
       <section class="card" data-dashboard-section="due" aria-labelledby="dueTitle">
         <div class="card-head"><h2 id="dueTitle">Due soon</h2><a href="#/bills">All bills ›</a></div>
         <small>Next 7 days</small>
-        <div class="list">${bills.length ? bills.map((b) => `<div class="item due-item"><div class="grow"><div class="title">${esc(b.name)}</div><small class="${b.overdue ? 'neg' : ''}">${b.overdue ? 'Overdue' : b.inDays === 0 ? 'Due today' : `In ${b.inDays} ${b.inDays === 1 ? 'day' : 'days'}`}</small><b class="due-amount">${money(b.amount)}</b></div>${payButton(b)}</div>`).join('')
+        <div class="list">${bills.length ? bills.map(dueRow).join('')
           : s.bills.length || s.debts.length || s.installments.length ? '<div class="empty">Nothing due.</div>' : emptyCta('🧾', 'No bills yet.', 'go', '＋ Add bills', 'bills')}</div>
       </section>
     </div>

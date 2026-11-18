@@ -379,12 +379,14 @@ async function main() {
         const before = { sections: [...page.querySelectorAll('[data-dashboard-section]')].map((el) => el.dataset.dashboardSection),
           summary: summary(), expectedLeft: UI.moneyText(-200), expectedCash: UI.moneyText(Store.liquid()), due: due?.textContent };
         document.documentElement.style.fontSize = '200%';
+        const name = pay?.parentElement.querySelector('.title');
         const fits = document.documentElement.scrollWidth === innerWidth && pay?.getBoundingClientRect().right <= innerWidth;
+        const nameFits = name && name.scrollWidth === name.clientWidth;
         document.querySelector('#prevMonth').click();
         const after = summary();
         const sameDue = due?.textContent === page.querySelector('[data-dashboard-section="due"]')?.textContent;
         document.querySelector('#iosPrivacyBtn').click();
-        return { ...before, fits, after, sameDue, hidden: summary() };
+        return { ...before, fits, nameFits, after, sameDue, hidden: summary() };
       })()`);
       assert.deepStrictEqual(result.sections, ['monthly', 'due', 'net-worth']);
       assert(result.summary.includes(`Left to spend ${result.expectedLeft}`));
@@ -393,6 +395,7 @@ async function main() {
       assert.match(result.due, /Overdue/);
       assert(result.sameDue, 'changing months must not change due-soon items');
       assert(result.fits, 'the long name and amount must leave Pay on-screen with enlarged text');
+      assert(result.nameFits, 'the full name must wrap rather than truncate');
       assert.match(result.hidden, /Cash on hand Hidden/);
       assert(!result.hidden.includes(result.expectedCash), 'the balance must be hidden in privacy mode');
 
@@ -410,6 +413,36 @@ async function main() {
       assert(desktop.sideBySide, 'desktop should keep due payments beside the monthly summary');
       assert.match(desktop.empty, /Cash on hand/);
       assert.match(desktop.due, /No bills yet/);
+    });
+    test('layout', 'Dashboard distinguishes payments with the same name, amount, and due date', async () => {
+      await navigate('web');
+      const rows = await evaluate(`(() => {
+        const { Store } = PesoPath, s = Store.get(), day = new Date().getDate();
+        s.installments = [];
+        s.bills = [{ id: 'bill', name: 'Visa', amount: 100, dueDay: day }];
+        s.debts = [{ id: 'debt', name: 'Visa', minPayment: 100, balance: 300, apr: 0, dueDay: day }];
+        PesoPath.render();
+        return Array.from(document.querySelectorAll('[data-dashboard-section="due"] .item')).map((row) => ({
+          text: row.textContent, label: row.querySelector('button').getAttribute('aria-label'), action: row.querySelector('button').dataset.action,
+        }));
+      })()`);
+      assert.deepStrictEqual(rows.map((row) => row.action), ['payBill', 'payDebt']);
+      assert.match(rows[0].text, /Bill/);
+      assert.match(rows[1].text, /Debt/);
+      assert.match(rows[0].label, /bill.*Visa/i);
+      assert.match(rows[1].label, /debt.*Visa/i);
+    });
+    test('layout', 'the setup guide leaves the More button reachable at enlarged text', async () => {
+      await navigate('ios');
+      const size = await evaluate(`(() => {
+        PesoPath.Store.reset('empty');
+        PesoPath.Store.get().settings.onboard.active = true; PesoPath.render();
+        document.documentElement.style.fontSize = '250%';
+        const more = document.querySelector('#bottomNav a[href="#/more"]').getBoundingClientRect();
+        const guide = document.querySelector('#guideFab').getBoundingClientRect();
+        return { more: more.top, guide: guide.bottom };
+      })()`);
+      assert(size.guide <= size.more, 'the floating Setup guide must not overlap More');
     });
     test('modal', 'non-dismissible and replacement dialogs preserve scroll and focus', async () => {
       await navigate('ios');
@@ -672,6 +705,21 @@ async function main() {
         assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
         assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle').value`), 'glass');
       } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
+    });
+    test('display', 'Glass works when blur is supported but reduced transparency is not', async () => {
+      await navigate('web');
+      const surface = await evaluate(`(async () => {
+        const link = document.querySelector('link[rel="stylesheet"]');
+        const css = await (await fetch(link.href)).text();
+        const style = document.createElement('style');
+        style.textContent = css.replaceAll('prefers-reduced-transparency', 'pesopath-unsupported-media-feature');
+        link.replaceWith(style);
+        PesoPath.Store.get().settings.surfaceStyle = 'glass'; PesoPath.render();
+        const bar = getComputedStyle(document.querySelector('#bottomNav'));
+        return { effective: document.documentElement.dataset.surface, blur: bar.backdropFilter };
+      })()`);
+      assert.strictEqual(surface.effective, 'glass');
+      assert.match(surface.blur, /blur\(/);
     });
     test('display', 'synthetic backup and restore still round-trip the original data', async () => {
       await navigate('web');
