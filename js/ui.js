@@ -37,6 +37,7 @@ const UI = (() => {
       document.body.style.setProperty('--modal-scroll-left', `-${modalState.x}px`);
       document.documentElement.classList.add('modal-open');
       document.body.classList.add('modal-open');
+      if (document.documentElement.dataset.reduceMotion !== 'true') backdrop.classList.add('sheet-entry');
     }
     $('#modalTitle').textContent = title;
     $('#modalBody').innerHTML = html;
@@ -55,7 +56,10 @@ const UI = (() => {
     if ($('#modal').hidden) return;
     const state = modalState;
     modalState = null;
-    $('#modal').hidden = true; $('#modalBody').innerHTML = '';
+    const backdrop = $('#modal');
+    backdrop.hidden = true;
+    backdrop.classList.remove('sheet-entry');
+    $('#modalBody').innerHTML = '';
     document.documentElement.classList.remove('modal-open');
     document.body.classList.remove('modal-open');
     document.body.style.removeProperty('--modal-scroll-top');

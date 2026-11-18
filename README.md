@@ -13,7 +13,13 @@ You can also open `index.html` directly in a browser, or run `npm start`. Run `n
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
 
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
-On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance.
+On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch themes.
+
+## Appearance
+
+Open **Settings → Appearance** to choose **Light** or **OLED Black**, and set **Surface style** to **Auto**, **Glass**, or **Solid**. Glass is an iOS-inspired web effect shared across platforms. It applies to navigation, the month picker, and dialog headers; financial cards stay opaque.
+
+Auto and Glass use Solid when blur is unsupported, Reduce Transparency is enabled, or forced colors are active. The selected style is kept for when Glass is available again. **Reduce motion** turns off transitions and also respects the operating system’s preference.
 
 ### Press F5 to run & debug
 `.vscode/launch.json` is pre-configured, so you can just:
@@ -169,7 +175,7 @@ After creating the Azure resource, find its deployment token in the Static Web A
 Export a JSON backup before switching to the Azure origin or replacing an installation. Web, PWA, and native app storage are separate; Android also rejects an update signed with a different key, potentially requiring an uninstall and loss of local app data.
 
 ### ⚠️ Data lives on each device
-Everything is stored in `localStorage`, which is per-install/per-origin. The APK, the phone's PWA and the desktop copy do **not** share data — move it with **Settings → Backup (JSON)** and restore on the other device.
+Financial data is stored separately in each native installation, PWA, or browser origin. Before reinstalling or switching versions, use **Settings → Data & privacy → Backup all data (JSON) → Export**. Keep the file private: it contains your financial records and is not encrypted. Use **Restore from backup → Import** on the destination to replace its current data. Back up that installation first if it already has records.
 
 ## 🧭 Guided first-time setup (new in v1.2)
 On first launch, a **welcome screen** asks: *Set up my own money* (recommended) or *Explore with demo data*. **Settings → Clear all** starts the same guided setup again.
@@ -189,12 +195,12 @@ On first launch, a **welcome screen** asks: *Set up my own money* (recommended) 
 
 **How it guides you:**
 - **Spotlight:** the screen dims and the exact button to click gets a glowing outline, with a tooltip explaining why.
-- **Highlighted fields:** inside each form, the fields to fill are outlined and numbered 1→N, each with a 👉 hint. They turn green with a ✓ when filled, and the Save button pulses.
+- **Highlighted fields:** numbered fields show a ✓ when filled. An outline marks the Save button.
 - **Locks:** steps unlock in order (for example, you can't record income before adding an account). Trying to skip ahead takes you to the step you need first.
 - **Auto-advance:** each finished step is detected automatically, and a card offers *Next: … Continue →*.
 - **Progress:**
-  - On the dashboard: a setup hero card plus the full checklist.
-  - A floating **Setup guide · x/N** button opens a checklist drawer.
+  - The dashboard shows progress and the next setup action.
+  - The floating **Setup guide** button opens the full checklist.
 - **Finish screen:** shows your daily, payday and weekly routine.
 - **Restart anytime:** go to **Settings → Restart guide**.
 

@@ -118,6 +118,13 @@ async function main() {
       await wait(100);
     }
     async function route(name) { await evaluate(`location.hash = '#/${name}'`); await wait(100); }
+    const inspectRouteMotion = `async (name) => {
+      await new Promise((resolve) => {
+        window.addEventListener('hashchange', resolve, { once: true });
+        location.hash = '#/' + name;
+      });
+      return document.querySelector('#view').getAnimations({ subtree: true }).filter((a) => a.animationName);
+    }`;
     async function key(key, shiftKey = false) {
       const keys = { Tab: 9, Escape: 27, Enter: 13 };
       if (!keys[key]) throw new Error(`Unsupported test key: ${key}`);
@@ -424,6 +431,33 @@ async function main() {
       assert(Math.abs(after.y - before) < 2, 'replacing a dialog must retain the original page position');
       assert.strictEqual(after.focus, 'quickAdd', 'replacing a dialog must retain the original opener');
     });
+    test('modal', 'replacing or dismissing an entering sheet preserves focus and scroll', async () => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      try {
+        await navigate('ios');
+        const result = await evaluate(`(() => {
+          const root = document.querySelector('#modal'), background = document.querySelector('.app');
+          const animations = () => root.getAnimations({ subtree: true }).filter((a) => a.animationName);
+          const snapshot = () => ({ inert: background.inert, focused: root.contains(document.activeElement) });
+          document.querySelector('#quickAdd').focus({ preventScroll: true });
+          window.scrollTo(0, 350);
+          const scroll = window.scrollY;
+          UI.openModal('First', '<input>');
+          const entered = animations();
+          UI.openModal('Second', '<button>Continue</button>', null, { noFocus: true });
+          const replaced = { ...snapshot(), replayed: animations().some((a) => !entered.includes(a)) };
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          const closed = { hidden: root.hidden, inert: background.inert, focus: document.activeElement.id, scroll: window.scrollY };
+          UI.openModal('Third', '<button>Close</button>', null, { noFocus: true });
+          return { entered: entered.length, replaced, closed, scroll,
+            reopened: { ...snapshot(), fresh: animations().some((a) => !entered.includes(a)) } };
+        })()`);
+        assert(result.entered > 0, 'opening must start an entrance');
+        assert.deepStrictEqual(result.replaced, { inert: true, focused: true, replayed: false });
+        assert.deepStrictEqual(result.closed, { hidden: true, inert: false, focus: 'quickAdd', scroll: result.scroll });
+        assert.deepStrictEqual(result.reopened, { inert: true, focused: true, fresh: true });
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
+    });
     test('modal', 'PIN unlock hands off to the non-dismissible welcome dialog', async () => {
       await navigate('ios');
       await evaluate(`PesoPath.Store.get().settings.pin = '1234'; PesoPath.Store.get().settings.onboard.welcome = true; PesoPath.Store.save()`);
@@ -721,12 +755,58 @@ async function main() {
       }
       assert.deepStrictEqual(missing, [], `unlabeled actions: ${missing.join(', ')}`);
     });
-    test('layout', 'reduced-motion preference is respected on the web', async () => {
+    test('layout', 'route motion plays on navigation but does not replay when filtering', async () => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      try {
+        await navigate('web');
+        const result = await evaluate(`(async () => {
+          const entered = await (${inspectRouteMotion})('transactions');
+          const filter = document.querySelector('[data-filter="type"]');
+          filter.value = 'income';
+          filter.dispatchEvent(new Event('change', { bubbles: true }));
+          const updated = document.querySelector('#view').getAnimations({ subtree: true }).filter((a) => a.animationName);
+          return { entered: entered.map((a) => a.animationName), replayed: updated.some((a) => !entered.includes(a)),
+            filtered: document.querySelector('[data-filter="type"]').value };
+        })()`);
+        assert.strictEqual(result.entered.length, 1, 'navigation must start one route animation');
+        assert(!result.replayed, 'filtering must not start another entrance');
+        assert.strictEqual(result.filtered, 'income');
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
+    });
+    test('layout', 'leaving a transaction search does not restore focus to the old route', async () => {
       await navigate('web');
-      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      const duration = await evaluate(`(() => { const el = document.createElement('span'); el.className = 'seg late'; document.body.appendChild(el); const duration = getComputedStyle(el).animationDuration; el.remove(); return duration; })()`);
-      await send('Emulation.setEmulatedMedia', { features: [] });
-      assert(parseFloat(duration) <= 0.001, `animation remains active for ${duration}`);
+      await route('transactions');
+      const result = await evaluate(`(async () => {
+        const errors = [];
+        window.addEventListener('error', (event) => errors.push(event.message));
+        const search = document.querySelector('[data-filter="q"]');
+        search.focus(); search.value = 'Test';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        await (${inspectRouteMotion})('debts');
+        const add = document.querySelector('[data-action="addDebt"]');
+        add.focus();
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return { errors, route: document.querySelector('#view').dataset.route, keptFocus: document.activeElement === add };
+      })()`);
+      assert.deepStrictEqual(result, { errors: [], route: 'debts', keptFocus: true });
+    });
+    test('layout', 'either motion preference prevents route and sheet movement', async () => {
+      try {
+        for (const [os, app] of [['no-preference', true], ['reduce', false]]) {
+          await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: os }] });
+          await navigate('web');
+          await route('settings');
+          if (app) await evaluate(`document.querySelector('#settingsReduceMotion').click()`);
+          const result = await evaluate(`(async () => {
+            const route = await (${inspectRouteMotion})('transactions');
+            document.querySelector('#monthLabel').click();
+            const sheet = document.querySelector('#modal').getAnimations({ subtree: true });
+            return { route: route.length, sheet: sheet.length, open: UI.isModalOpen(),
+              focused: !!document.activeElement.closest('#modal .modal'), app: PesoPath.Store.get().settings.reduceMotion };
+          })()`);
+          assert.deepStrictEqual(result, { route: 0, sheet: 0, open: true, focused: true, app });
+        }
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
     });
     test('downloads', 'Android browsers offer a dismissible APK without starting a download', async () => {
       downloadResponse = 'available'; downloadRequests.length = 0;

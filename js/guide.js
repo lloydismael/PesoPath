@@ -307,11 +307,11 @@ const Guide = (() => {
       else if (g === 'skip') skip(el.dataset.id);
       else if (g === 'close') closePanel();
       else if (g === 'end') stop();
-      else if (g === 'later') { $('#guideNext').hidden = true; $('#guideFab').classList.add('pulse'); }
+      else if (g === 'later') { $('#guideNext').hidden = true; $('#guideFab').classList.add('has-next'); }
       else if (g === 'exitspot') { clearSpot(); pending = null; }
       else if (g === 'tipbtn' && spotStep && spotStep.tipButton) { const fn = spotStep.tipButton[1]; clearSpot(); fn(); }
     });
-    $('#guideFab').onclick = () => { $('#guideFab').classList.remove('pulse'); openPanel(); };
+    $('#guideFab').onclick = () => { $('#guideFab').classList.remove('has-next'); openPanel(); };
     const re = () => { if (spotEl) drawSpot(); };
     window.addEventListener('resize', re);
     window.addEventListener('scroll', re, true);

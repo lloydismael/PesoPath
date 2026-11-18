@@ -42,7 +42,7 @@
   };
   const displayIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${DISPLAY_ICONS[name]}</svg>`;
   const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString('en-PH', { month: 'long' }));
-  const route = () => { const r = location.hash.replace('#/', ''); return Object.hasOwn(ROUTES, r) ? r : 'dashboard'; };
+  const route = () => { const r = location.hash.replace('#/', ''); return Object.prototype.hasOwnProperty.call(ROUTES, r) ? r : 'dashboard'; };
 
   const reducedTransparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const forcedColors = matchMedia('(forced-colors: active)');
@@ -56,7 +56,12 @@
     const fallback = surfaceStyle !== 'solid' && (reducedTransparency.matches || forcedColors.matches || !supportsBlur());
     root.dataset.theme = theme;
     root.dataset.surface = surfaceStyle === 'solid' || fallback ? 'solid' : 'glass';
-    root.dataset.reduceMotion = String(reduceMotion || reducedMotion.matches);
+    const lessMotion = reduceMotion || reducedMotion.matches;
+    root.dataset.reduceMotion = String(lessMotion);
+    if (lessMotion) {
+      $('#view > .route-entry')?.classList.remove('route-entry');
+      $('#modal').classList.remove('sheet-entry');
+    }
     const surface = $('#settingsSurfaceStyle'), motion = $('#settingsReduceMotion'), hint = $('#settingsSurfaceHint');
     if (surface) surface.value = surfaceStyle;
     if (motion) motion.checked = reduceMotion;
@@ -96,8 +101,15 @@
     }).join('');
     $('#pageTitle').textContent = ROUTES[r];
     syncMonth();
-    $('#view').dataset.route = r;
-    $('#view').innerHTML = Views[r](ui.ym, ui);
+    const view = $('#view'), previous = view.dataset.route;
+    if (previous !== r) {
+      const content = document.createElement('div');
+      if (previous && document.documentElement.dataset.reduceMotion !== 'true') content.className = 'route-entry';
+      view.textContent = '';
+      view.appendChild(content);
+      view.dataset.route = r;
+    }
+    view.firstElementChild.innerHTML = Views[r](ui.ym, ui);
     if (r === 'settings') { bindSettings(); syncDisplaySettings(); }
     Guide.afterRender();
   }
@@ -504,7 +516,20 @@
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (el.matches('input[type=range][data-action="simExtra"]')) $('#simVal').innerHTML = UI.money(el.value);
-    if (el.matches('input[data-filter="q"]')) { clearTimeout(el._t); el._t = setTimeout(() => { ui.txFilter = { ...(ui.txFilter || { type: '', cat: '' }), q: el.value }; render(); const n = $('input[data-filter="q"]'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); }
+    if (el.matches('input[data-filter="q"]')) {
+      ui.txFilter = { ...(ui.txFilter || { type: '', cat: '' }), q: el.value };
+      clearTimeout(el._t);
+      el._t = setTimeout(() => {
+        if (!el.isConnected || route() !== 'transactions' || UI.isModalOpen()) return;
+        const wasFocused = document.activeElement === el;
+        render();
+        if (wasFocused) {
+          const search = $('input[data-filter="q"]');
+          search.focus();
+          search.setSelectionRange(search.value.length, search.value.length);
+        }
+      }, 250);
+    }
   });
   const canClose = () => !document.body.dataset.locked && $('#modalClose').hidden === false;
   $('#modalClose').onclick = () => { if (canClose()) closeModal(); };
