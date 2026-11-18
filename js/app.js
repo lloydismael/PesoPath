@@ -605,7 +605,10 @@
   }
   Object.assign(A, {
     syncSignIn: () => sync.startSignIn(), syncRetry: () => sync.resume(), syncOpen: () => sync.openExisting(),
-    syncUpload: () => confirm('Upload this Guest budget, including financial records and notes? The Guest copy will stay on this device.', () => sync.uploadGuest(), 'Upload my budget'),
+    syncUpload: () => {
+      const { session, epoch } = sync.state();
+      if (session) confirm(`Upload this Guest budget, including financial records and notes, to ${session.email || 'the signed-in Google account'}? The Guest copy stays on this device.`, () => sync.uploadGuest({ owner: session.owner, epoch }), 'Upload my budget');
+    },
     syncBlank: () => sync.createBlank(), syncNow: () => sync.syncNow(), syncExport: () => A.exportJson(),
     syncCloud: () => accountNotice('Use cloud copy', 'This replaces the local cloud budget and discards all pending edits. Export a copy first if needed.', 'syncReplace', 'Replace with cloud copy'),
     syncReplace: async () => { closeModal(); await sync.useCloud(); },

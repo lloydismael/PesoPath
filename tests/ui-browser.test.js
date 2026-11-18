@@ -1285,7 +1285,7 @@ async function main() {
         let signedIn = false;
         const identity = {
           async current() { return signedIn ? { owner: 'sync-test', email: 'sample@example.test' } : null; },
-          async signIn() { signedIn = true; return this.current(); }, async signOut() { signedIn = false; }, onChange() {},
+          async signIn() { signedIn = true; return this.current(); }, async signOut(forget) { await forget(); signedIn = false; }, onChange() {},
         };
         const transport = {
           async bootstrap() { testSync.bootstraps++; return { hasWorkspace: true, revision: history.length }; },
@@ -1364,7 +1364,7 @@ async function main() {
       await navigate('browser');
       await evaluate(`(async () => {
         window.testCreate = { batches: [], bootstraps: 0, cancel: true };
-        const identity = { current: async () => testCreate.session || null, signIn: async () => testCreate.cancel ? null : (testCreate.session = { owner: 'create-test' }), signOut: async () => { testCreate.session = null; } };
+        const identity = { current: async () => testCreate.session || null, signIn: async () => testCreate.cancel ? null : (testCreate.session = { owner: 'create-test' }), signOut: async (forget) => { await forget(); testCreate.session = null; } };
         const transport = {
           async bootstrap() { testCreate.bootstraps++; return { hasWorkspace: !!testCreate.batches.length, revision: testCreate.batches.length ? 1 : 0 }; },
           async create(batch) {
@@ -1397,6 +1397,42 @@ async function main() {
       assert.deepEqual(await evaluate(`testCreate.batches[0]`), await evaluate(`testCreate.batches[1]`));
       assert.equal(await evaluate(`PesoPath.Store.get().transactions.length`), 0);
       assert.equal(await evaluate(`JSON.parse(localStorage.getItem('pesopath:v1')).settings.onboard.demo`), true);
+    });
+    test('sync', 'guest upload consent stays with the account shown when the dialog opened', async () => {
+      await navigate('browser');
+      await route('settings');
+      await evaluate(`(async () => {
+        PesoPath.Store.reset('empty');
+        window.consentTest = { owner: 'first-owner', uploads: 0 };
+        const identity = { current: async () => ({ owner: consentTest.owner, email: consentTest.owner }), onChange: (fn) => { consentTest.changed = fn; } };
+        const transportFor = () => ({ bootstrap: async () => ({ hasWorkspace: false }), async create() { consentTest.uploads++; } });
+        await PesoPath.enableAccountSync({ identity, transportFor, cache: await SyncCache.openSyncCache(indexedDB) });
+      })()`);
+      await evaluate(`document.querySelector('[data-action="syncUpload"]').click()`);
+      await evaluate(`window.confirmUpload = [...document.querySelectorAll('#modalBody button')].find((el) => el.textContent === 'Upload my budget'); consentTest.owner = 'second-owner'; consentTest.changed()`);
+      const switched = `document.querySelector('#accountSync').textContent.includes('second-owner') && !document.querySelector('[data-action="syncUpload"]').disabled`;
+      for (let i = 0; i < 50 && !await evaluate(switched); i++) await wait(20);
+      assert(await evaluate(switched), 'new account must be visible before returning to the old dialog');
+      await evaluate(`confirmUpload.click()`);
+      await wait(200);
+      assert.equal(await evaluate(`consentTest.uploads`), 0);
+    });
+    test('sync', 'native account deletion immediately switches the matching budget to Guest', async () => {
+      await navigate('ios');
+      await evaluate(`(async () => {
+        PesoPath.Store.reset('empty');
+        const cache = await SyncCache.openSyncCache(indexedDB);
+        const lease = await cache.activate('delete-test');
+        await cache.commit(lease.owner, lease.epoch, (j) => { j.activated = true; });
+        const identity = { current: async () => ({ owner: 'delete-test' }), onChange() {},
+          async reauthenticate() { await cache.removeOwner('delete-test'); return { deleted: true }; } };
+        await PesoPath.enableAccountSync({ identity, transportFor: () => ({ pull: async () => ({ batches: [], hasMore: false }) }), cache });
+      })()`);
+      assert(await evaluate(`PesoPath.Store.inAccount()`));
+      await route('settings');
+      await evaluate(`document.querySelector('[data-action="syncDelete"]').click(); document.querySelector('[data-action="syncConfirmDelete"]').click()`);
+      await wait(200);
+      assert.equal(await evaluate(`PesoPath.Store.inAccount()`), false);
     });
     test('sync-storage', 'forgetting a deleted account does not evict a different active account', async () => {
       await navigate('browser');

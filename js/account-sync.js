@@ -6,7 +6,7 @@ const AccountSync = (() => {
     let session = null, context = null, journal = null, head = null;
     let busy = false, issue = null, flight = null, activated = false;
     const visible = () => document.visibilityState !== 'hidden' && canShow();
-    const state = () => ({ session, active: activated, head, busy, issue, syncing: !!flight,
+    const state = () => ({ session, epoch: context?.epoch, active: activated, head, busy, issue, syncing: !!flight,
       initializing: journal?.initializing?.mode || null, pending: journal?.pending.length || 0,
       conflict: journal?.conflict || null, lastSync: journal?.lastSync || null });
     const tell = (data = false) => onChange(state(), data);
@@ -106,12 +106,13 @@ const AccountSync = (() => {
     const openExisting = () => exclusive(async () => {
       if (!context || !head?.hasWorkspace) return;
       const ctx = context;
-      const next = await ctx.engine.useCloud();
+      const next = await ctx.engine.openCloud();
       publish(ctx, next); broadcast();
     });
-    const initialize = (upload) => exclusive(async () => {
+    const initialize = (upload, confirmed) => exclusive(async () => {
       const ctx = context;
       if (!ctx || !head || activated) return;
+      if (upload && (!same(ctx, confirmed) || !await checkLease(ctx) || (await identity.current())?.owner !== ctx.owner)) fail('stale');
       const mode = upload ? 'upload' : 'blank';
       let attempt = (await ctx.engine.status()).initializing;
       if (!attempt && (head.hasWorkspace || (upload && Store.get().settings.onboard.demo))) return;
@@ -127,20 +128,19 @@ const AccountSync = (() => {
       }
       const receipt = await ctx.transport.create(attempt.batch);
       head = { hasWorkspace: true };
-      if (receipt.code !== 'exists') publish(ctx, await ctx.engine.useCloud());
+      if (receipt.code !== 'exists') publish(ctx, await ctx.engine.openCloud());
       journal = await cache.commit(ctx.owner, ctx.epoch, (next) => { delete next.initializing; });
       broadcast();
     });
     const signOut = (discard = false) => exclusive(async () => {
       const ctx = context;
-      if (ctx) {
-        try { await cache.forget(ctx.owner, ctx.epoch, { discard }); }
-        catch (error) { if (error.code === 'pending') { issue = 'pending'; return; } throw error; }
-        ctx.engine.stop();
-        broadcast();
-      }
+      const forget = async () => {
+        if (ctx) await cache.forget(ctx.owner, ctx.epoch, { discard });
+      };
+      try { await identity.signOut(forget, ctx?.owner); }
+      catch (error) { if (error.code === 'pending') { issue = 'pending'; return; } throw error; }
       leave();
-      await identity.signOut();
+      if (ctx) broadcast();
     });
     const useCloud = () => exclusive(async () => {
       const ctx = context;
@@ -151,7 +151,8 @@ const AccountSync = (() => {
     const deleteAccount = () => exclusive(async () => {
       const ctx = context;
       if (!ctx || !identity.reauthenticate || !await checkLease(ctx)) return;
-      await identity.reauthenticate(ctx.owner);
+      const result = await identity.reauthenticate(ctx.owner);
+      if (result?.deleted && context === ctx) { leave(); broadcast(); }
     });
     const resume = () => exclusive(async () => {
       if (!visible()) return;
@@ -182,7 +183,7 @@ const AccountSync = (() => {
     return { state, resume, startSignIn: () => exclusive(async () => {
       const user = await identity.signIn();
       if (user) await select(user);
-    }).then(syncNow), openExisting, createBlank: () => initialize(false), uploadGuest: () => initialize(true), syncNow, useCloud, signOut,
+    }).then(syncNow), openExisting, createBlank: () => initialize(false), uploadGuest: (confirmed) => initialize(true, confirmed), syncNow, useCloud, signOut,
       deleteAccount: identity.reauthenticate ? deleteAccount : null };
   }
 

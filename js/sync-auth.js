@@ -102,6 +102,12 @@ const SyncAuth = (() => {
         if (session?.user?.id !== owner || !session.access_token) return { status: 401, error: { code: '42501' } };
         const response = await postRpc(name, session.access_token, args);
         const value = await response.json().catch(() => null);
+        if (response.status === 401 || response.status === 403 || ['42501', 'PGRST301', 'PGRST303'].includes(value?.code)) {
+          await attemptLock(async () => {
+            const latest = await read(authKey);
+            if (latest?.access_token === session.access_token && latest.user?.id === owner) await invalidate();
+          });
+        }
         return response.ok ? { status: response.status, data: value } : { status: response.status, error: value || {} };
       } };
     }
@@ -144,7 +150,7 @@ const SyncAuth = (() => {
           await deleteAccount(session.access_token);
           await invalidate();
           await platform.onDeleted?.(user.id);
-          return null;
+          return { deleted: true };
         }
         await sessionStore.setItem(generationKey, platform.random());
         await sessionStore.setItem(authKey, JSON.stringify(session));
@@ -186,8 +192,10 @@ const SyncAuth = (() => {
         throw error;
       } finally { opening = false; }
     }
-    async function signOut() {
+    async function signOut(beforeClear, expectedOwner) {
       await attemptLock(async () => {
+        if (expectedOwner && (await read(verifiedKey))?.owner !== expectedOwner) fail('stale');
+        await beforeClear?.();
         await invalidate();
         await callbackStore.removeItem(attemptKey);
         await callbackStore.removeItem(verifierKey);

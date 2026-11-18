@@ -57,6 +57,7 @@ jobs:
               exit 1
             fi
           done
+      - run: npm ci
       - run: npm test
       - run: npm run test:ui -- downloads
       - run: npm run test:ui -- pwa

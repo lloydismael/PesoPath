@@ -105,6 +105,15 @@ test('remote deletion conflicts keep the local edit until a successful explicit 
   assert.equal(journal.conflict, null);
 });
 
+test('opening an already linked workspace retains the other view’s pending edits', async () => {
+  const f = fixture();
+  await f.start().useCloud();
+  await f.start().enqueue([record('food', 100)], [record('food', 125)]);
+  const opened = await f.start().openCloud();
+  assert.equal(price(opened, 'food'), 125);
+  assert.equal(opened.pending.length, 1);
+});
+
 test('a stale draft cannot overwrite a newer local edit', async () => {
   const f = fixture(), e = f.start();
   await e.enqueue([record('food', 100)], [record('food', 125)]);

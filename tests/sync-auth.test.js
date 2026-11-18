@@ -104,6 +104,35 @@ test('a budget transport cannot send an old owner’s edits using a newly signed
   assert.deepEqual(sent, [{ url: `${config.url}/rest/v1/rpc/budget_bootstrap`, token: 'Bearer access:verified-owner' }]);
 });
 
+test('verified server rejection prevents an offline reload restoring the old session', async () => {
+  const { create } = setup({ request: async () => Response.json({ code: '42501' }, { status: 403 }) });
+  const identity = create();
+  await identity.signIn();
+  await create().finishCallback(`${redirect}?code=local-code`);
+  await identity.rpcFor('verified-owner').rpc('budget_bootstrap');
+  assert.equal(await create().current(), null);
+});
+
+test('sign-out does not touch the journal while another tab holds the auth lock', async () => {
+  let busy = false, removed = false;
+  const { create } = setup({ platform: { lock: async (_key, _timeout, work) => {
+    if (busy) throw new Error('Sign-in storage is busy.');
+    return work();
+  } } });
+  const identity = create();
+  await identity.signIn();
+  await create().finishCallback(`${redirect}?code=local-code`);
+  busy = true;
+  const remove = async () => { removed = true; };
+  await assert.rejects(identity.signOut(remove));
+  assert.equal(removed, false);
+  assert.equal((await identity.current()).owner, 'verified-owner');
+  busy = false;
+  await identity.signOut(remove);
+  assert.equal(removed, true);
+  assert.equal(await identity.current(), null);
+});
+
 test('delete confirmation from a different Google account leaves the current session untouched', async () => {
   const { create, choose, calls } = setup({ config: { allowDeletion: true }, request: async () => assert.fail('deletion requested') });
   const identity = create();

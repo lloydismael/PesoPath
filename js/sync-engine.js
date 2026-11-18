@@ -104,10 +104,11 @@ const SyncEngine = (() => {
       return running;
     }
 
-    async function useCloud() {
+    async function loadCloud(replace) {
       if (running) await running;
       return exclusive(async () => {
         const previous = await read();
+        if (!replace && previous.activated) return previous;
         const head = await transport.bootstrap();
         if (!head.hasWorkspace) throw error('workspace');
         const snapshot = { remote: [], cursor: 0 };
@@ -117,14 +118,16 @@ const SyncEngine = (() => {
         });
         if (snapshot.cursor !== head.revision) throw error('protocol');
         return commit((next) => {
-          if (next.cursor !== previous.cursor || next.pending.map(({ id }) => id).join() !== previous.pending.map(({ id }) => id).join()) throw error('stale');
+          if (!replace && next.activated) return;
+          if (next.cursor !== previous.cursor || next.pending.map(({ id }) => id).join() !== previous.pending.map(({ id }) => id).join() || (!replace && next.pending.length)) throw error('stale');
           Object.assign(next, snapshot, { activated: true, pending: [], accepted: [], conflict: null, lastSync: clock() });
           project(next);
         });
       });
     }
 
-    return { enqueue, syncOnce: () => exclusive(sync), useCloud, stop: () => { stopped = true; }, status: read };
+    return { enqueue, syncOnce: () => exclusive(sync), openCloud: () => loadCloud(false), useCloud: () => loadCloud(true),
+      stop: () => { stopped = true; }, status: read };
   }
 
   return { createSyncEngine, uuid };
