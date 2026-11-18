@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|display|calendar|charts|layout|portrait|pwa|downloads]
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|display|calendar|charts|layout|portrait|pwa|downloads]...
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -25,9 +25,10 @@ async function main() {
   const portFile = path.join(profile, 'DevToolsActivePort');
   let serveLegacy = false, offline = false, downloadResponse = 'available';
   const downloadRequests = [];
+  const previousVersion = '1.2.5', currentVersion = '1.2.6';
   const legacyWorker = `
-    const CACHE = 'pesopath-legacy-fixture';
-    self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=1.2.1', './js/ui.js?v=1.2.1'])).then(() => self.skipWaiting())));
+    const CACHE = 'pesopath-${previousVersion}';
+    self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=${previousVersion}', './js/ui.js?v=${previousVersion}'])).then(() => self.skipWaiting())));
     self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
     self.addEventListener('fetch', e => {
       if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(() => caches.match('./index.html')));
@@ -49,7 +50,7 @@ async function main() {
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404).end(); return; }
       res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-      if (serveLegacy && pathname === '/index.html') res.end(data.toString().replace(/(\.(?:css|js))\?v=[^"']+/g, '$1?v=1.2.1'));
+      if (serveLegacy && pathname === '/index.html') res.end(data.toString().replace(/(\.(?:css|js))\?v=[^"']+/g, `$1?v=${previousVersion}`));
       else if (serveLegacy && pathname === '/js/ui.js') res.end(data.toString() + '\nwindow.__legacyUiLoaded = true;');
       else res.end(data);
     });
@@ -200,8 +201,9 @@ async function main() {
       });
       test('display', `${platform}: OLED colors and text have sufficient contrast`, async () => {
         await navigate(platform);
-        const value = await evaluate(`(() => {
+        const value = await evaluate(`(async () => {
           const s = PesoPath.Store.get().settings; s.theme = 'dark'; s.onboard.active = true; PesoPath.render();
+          await Promise.allSettled(document.body.getAnimations({ subtree: true }).map((animation) => animation.finished));
           const sample = (selector) => {
             const style = getComputedStyle(document.querySelector(selector));
             const lum = (c) => { const rgb = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]; };
@@ -741,7 +743,7 @@ async function main() {
     test('display', 'Glass and Solid change navigation without clearing a Settings draft', async () => {
       await navigate('ios');
       await route('settings');
-      const initial = await evaluate(`(() => {
+      const initial = await evaluate(`(async () => {
         const select = document.querySelector('#settingsSurfaceStyle');
         if (!select) return null;
         const draft = document.querySelector('#settingsForm [name="name"]');
@@ -752,9 +754,10 @@ async function main() {
           const style = getComputedStyle(document.querySelector(selector));
           return [style.backdropFilter, style.backgroundColor];
         });
-        choose('glass'); const glass = material();
-        choose('solid'); const solid = material();
-        document.querySelector('#settingsThemeBtn').click();
+        const settle = () => Promise.allSettled(document.body.getAnimations({ subtree: true }).map((animation) => animation.finished));
+        choose('glass'); await settle(); const glass = material();
+        choose('solid'); await settle(); const solid = material();
+        document.querySelector('#settingsThemeBtn').click(); await settle();
         return { glass, solid, draft: draft.value, focus: document.activeElement.id,
           background: getComputedStyle(document.body).backgroundColor, themeColor: document.querySelector('meta[name="theme-color"]').content };
       })()`);
@@ -771,6 +774,67 @@ async function main() {
       await send('Page.reload');
       for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value === 'solid'`); i++) await wait(40);
       assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value`), 'solid');
+    });
+    test('display', 'palettes and accents stay independent on iOS without clearing Settings', async () => {
+      await navigate('ios');
+      await route('settings');
+      const result = await evaluate(`(() => {
+        const $ = (selector) => document.querySelector(selector);
+        const choose = (type, value) => $('[data-' + type + '-choice="' + value + '"]');
+        if (!choose('palette', 'orchid') || !choose('accent', 'cobalt')) return null;
+        $('#settingsReduceMotion').click();
+        const draft = $('#settingsForm [name="name"]'); draft.value = 'Not saved';
+        const css = (el) => getComputedStyle(el);
+        const contrast = (a, b) => {
+          const lum = (rgb) => rgb.match(/[0-9.]+/g).slice(0, 3).map((v) => v / 255).map((v) => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+          const l = [lum(a), lum(b)].sort((x, y) => y - x);
+          return (l[0] + .05) / (l[1] + .05);
+        };
+        const parseHex = (hex) => hex.slice(1).match(/../g).map((v) => parseInt(v, 16)).join(', ');
+        const themes = [];
+        for (const mode of ['light', 'dark']) {
+          if (mode === 'dark') $('#settingsThemeBtn').click();
+          for (const palette of ['classic', 'lagoon', 'ember', 'orchid']) {
+            choose('palette', palette).click(); choose('accent', 'default').click();
+            const app = css(document.body), card = css(draft.closest('.card')), active = css($('#bottomNav [aria-current="page"]'));
+            const semantic = () => ['--ok', '--bad', '--warn'].map((key) => css(draft).getPropertyValue(key).trim()).join();
+            const status = semantic(), initial = active.color;
+            const meta = $('meta[name="theme-color"]').content;
+            const accents = ['default', 'jade', 'iris', 'cobalt'].map((key) => {
+              const button = choose('accent', key); button.focus(); button.click();
+              const primary = css($('#quickAdd')), selected = css(button);
+              return { key, changed: active.color !== initial, focused: document.activeElement === button,
+                selected: button.getAttribute('aria-pressed') === 'true', semantic: status === semantic(),
+                contrast: Math.min(contrast(primary.color, primary.backgroundColor), contrast(active.color, active.backgroundColor),
+                  contrast(selected.color, selected.backgroundColor)) };
+            });
+            themes.push({ mode, palette, bg: app.backgroundColor, panel: card.backgroundColor, glass: css($('#bottomNav')).backgroundColor,
+              matchesMeta: app.backgroundColor === 'rgb(' + parseHex(meta) + ')',
+              selected: choose('palette', palette).getAttribute('aria-pressed') === 'true',
+              opaque: card.backgroundColor.startsWith('rgb('), contrast: Math.min(contrast(app.color, app.backgroundColor), contrast(card.color, card.backgroundColor)), accents });
+          }
+        }
+        return { themes, draft: $('#settingsForm [name="name"]').value, fits: document.documentElement.scrollWidth <= innerWidth };
+      })()`);
+      assert(result, 'Appearance must offer the palette and accent choices');
+      assert.strictEqual(result.draft, 'Not saved');
+      assert(result.fits, 'Appearance fits a 320 px viewport');
+      assert.strictEqual(new Set(result.themes.map((t) => t.bg)).size, 8);
+      assert.strictEqual(new Set(result.themes.map((t) => t.panel)).size, 8);
+      assert.strictEqual(new Set(result.themes.map((t) => t.glass)).size, 8);
+      assert.strictEqual(result.themes.find((t) => t.mode === 'dark' && t.palette === 'classic').bg, 'rgb(0, 0, 0)');
+      for (const t of result.themes) {
+        assert(t.matchesMeta && t.selected && t.opaque, JSON.stringify(t));
+        assert(t.contrast >= 4.5, `${t.palette}/${t.mode} contrast is ${t.contrast.toFixed(2)}:1`);
+        for (const a of t.accents) {
+          assert(a.changed === (a.key !== 'default') && a.semantic && a.focused && a.selected, JSON.stringify(a));
+          assert(a.contrast >= 4.5, `${t.palette}/${t.mode}/${a.key} contrast is ${a.contrast.toFixed(2)}:1`);
+        }
+      }
+      await send('Page.reload');
+      for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[data-accent-choice="cobalt"]')?.getAttribute('aria-pressed') === 'true'`); i++) await wait(40);
+      assert(await evaluate(`document.querySelector('[data-palette-choice="orchid"]')?.getAttribute('aria-pressed') === 'true' && document.documentElement.dataset.theme === 'dark'`));
+      assert(await evaluate(`document.querySelector('[data-accent-choice="cobalt"]')?.getAttribute('aria-pressed') === 'true'`));
     });
     test('display', 'appearance falls back live without discarding the Glass preference', async () => {
       await navigate('web');
@@ -794,8 +858,17 @@ async function main() {
         assert.strictEqual(actual, expected, label);
       };
       try {
-        assert.strictEqual(await surface(), 'glass', 'Glass should be active initially');
-        await apply([{ name: 'prefers-reduced-transparency', value: 'reduce' }], 'solid', 'Reduced transparency should force Solid');
+        const motion = { name: 'prefers-reduced-motion', value: 'no-preference' };
+        await apply([motion], 'glass', 'Glass should be active initially');
+        const navBackground = `getComputedStyle(document.querySelector('#bottomNav')).backgroundColor`;
+        const initial = await evaluate(`(async () => {
+          const nav = document.querySelector('#bottomNav');
+          await Promise.allSettled(nav.getAnimations().map((animation) => animation.finished));
+          return ${navBackground};
+        })()`);
+        assert.match(initial, /^rgba\(/, 'Glass should be translucent initially');
+        await apply([motion, { name: 'prefers-reduced-transparency', value: 'reduce' }], 'solid', 'Reduced transparency should force Solid');
+        assert.match(await evaluate(navBackground), /^rgb\(/, 'OS reduction should make Glass opaque immediately');
         assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
         await apply([], 'glass', 'Turning off reduced transparency should restore Glass');
         assert.strictEqual(await evaluate(`document.querySelector('#settingsForm [name="name"]').value`), 'Unsaved draft');
@@ -830,7 +903,9 @@ async function main() {
       await navigate('web');
       await route('settings');
       const result = await evaluate(`(async () => {
-        const s = PesoPath.Store.get(); s.settings.privacy = true; s.settings.theme = 'dark'; s.accounts[0].opening = 12345.67; PesoPath.Store.save();
+        const s = PesoPath.Store.get();
+        Object.assign(s.settings, { privacy: true, theme: 'dark', palette: 'lagoon', accent: 'iris' });
+        s.accounts[0].opening = 12345.67; PesoPath.Store.save();
         const expected = JSON.stringify(s);
         let exported;
         const createURL = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
@@ -850,7 +925,8 @@ async function main() {
         HTMLInputElement.prototype.click = inputClick;
         await new Promise((resolve) => setTimeout(resolve, 150));
         const restored = JSON.stringify(PesoPath.Store.get()) === expected;
-        const legacy = JSON.parse(json); delete legacy.settings.surfaceStyle; delete legacy.settings.reduceMotion;
+        const legacy = JSON.parse(json);
+        for (const key of ['surfaceStyle', 'reduceMotion', 'palette', 'accent']) delete legacy.settings[key];
         const click = HTMLInputElement.prototype.click;
         HTMLInputElement.prototype.click = function () {
           if (this.type !== 'file') return click.call(this);
@@ -860,13 +936,21 @@ async function main() {
         document.querySelector('[data-action="importJson"]').click();
         HTMLInputElement.prototype.click = click;
         await new Promise((resolve) => setTimeout(resolve, 150));
-        const { theme, privacy, surfaceStyle, reduceMotion } = PesoPath.Store.get().settings;
+        const snapshot = () => {
+          const { theme, palette, accent, privacy, surfaceStyle, reduceMotion } = PesoPath.Store.get().settings;
+          return { theme, palette, accent, privacy, surfaceStyle, reduceMotion, opening: PesoPath.Store.get().accounts[0].opening };
+        };
+        const legacyState = snapshot();
+        Object.assign(legacy.settings, { palette: 'constructor', accent: ['cobalt'] });
+        PesoPath.Store.replace(legacy);
         return { restored, containsAmount: JSON.parse(json).accounts[0].opening === 12345.67,
-          legacy: { theme, privacy, surfaceStyle, reduceMotion, opening: PesoPath.Store.get().accounts[0].opening } };
+          legacy: legacyState, invalid: snapshot() };
       })()`);
       assert(result.restored, 'backup must restore the original data');
       assert(result.containsAmount, 'privacy mode must not corrupt exported data');
-      assert.deepStrictEqual(result.legacy, { theme: 'dark', privacy: true, surfaceStyle: 'auto', reduceMotion: false, opening: 12345.67 });
+      const defaults = { theme: 'dark', palette: 'classic', accent: 'default', privacy: true, surfaceStyle: 'auto', reduceMotion: false, opening: 12345.67 };
+      assert.deepStrictEqual(result.legacy, defaults);
+      assert.deepStrictEqual(result.invalid, defaults);
     });
     test('charts', 'privacy hides the simulator payment summary', async () => {
       await navigate('web');
@@ -916,21 +1000,56 @@ async function main() {
       }
       assert.deepStrictEqual(missing, [], `unlabeled actions: ${missing.join(', ')}`);
     });
+    test('display', 'display transitions keep focus and hide amounts synchronously during navigation', async () => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+      try {
+        await navigate('ios');
+        const result = await evaluate(`(() => {
+          const view = document.querySelector('#view');
+          const eye = document.querySelector('#iosPrivacyBtn'), mode = document.querySelector('#iosThemeBtn');
+          const amounts = () => [...view.querySelectorAll('.amt')];
+          const masked = () => amounts().length > 0 && amounts().every((el) => el.textContent === 'Hidden');
+          const original = amounts()[0];
+          getComputedStyle(document.body).backgroundColor;
+          mode.focus(); mode.click();
+          const paints = document.body.getAnimations().some((a) => a.transitionProperty === 'background-color');
+          const iconMotion = !!mode.querySelector('svg')?.getAnimations().length;
+          const sameFocus = document.activeElement === mode;
+          eye.click();
+          const masks = masked() && !original.isConnected;
+          const newMotion = amounts().some((el) => el.getAnimations().length > 0);
+          eye.click();
+          const shows = amounts().some((el) => el.textContent.includes('₱'));
+          location.hash = '#/settings'; eye.click();
+          const routeSafe = !amounts().some((el) => el.textContent.includes('₱'));
+          return { paints, iconMotion, sameFocus, masks, newMotion, shows, routeSafe };
+        })()`);
+        assert.deepStrictEqual(result, { paints: true, iconMotion: true, sameFocus: true, masks: true, newMotion: true, shows: true, routeSafe: true });
+      } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
+    });
     test('layout', 'route motion plays on navigation but does not replay when filtering', async () => {
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       try {
         await navigate('web');
         const result = await evaluate(`(async () => {
+          const view = document.querySelector('#view'), before = view.firstElementChild;
+          const tab = document.querySelector('#bottomNav [href="#/transactions"]'); tab.focus();
           const entered = await (${inspectRouteMotion})('transactions');
+          const animated = entered[0]?.effect.getKeyframes();
+          const moved = animated?.some(({ transform }) => transform && transform !== 'none' && /[1-9]/.test(transform));
+          const replaced = !before.isConnected && view.children.length === 1;
+          const focus = document.activeElement === tab;
           const filter = document.querySelector('[data-filter="type"]');
           filter.value = 'income';
           filter.dispatchEvent(new Event('change', { bubbles: true }));
           const updated = document.querySelector('#view').getAnimations({ subtree: true }).filter((a) => a.animationName);
           return { entered: entered.map((a) => a.animationName), replayed: updated.some((a) => !entered.includes(a)),
-            filtered: document.querySelector('[data-filter="type"]').value };
+            moved: !!moved, replaced, focus, filtered: document.querySelector('[data-filter="type"]').value };
         })()`);
         assert.strictEqual(result.entered.length, 1, 'navigation must start one route animation');
         assert(!result.replayed, 'filtering must not start another entrance');
+        assert(result.moved && result.replaced, 'the new route should glide in with no outgoing page');
+        assert(result.focus, 'navigation must keep the focused tab');
         assert.strictEqual(result.filtered, 'income');
       } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
     });
@@ -960,12 +1079,15 @@ async function main() {
           if (app) await evaluate(`document.querySelector('#settingsReduceMotion').click()`);
           const result = await evaluate(`(async () => {
             const route = await (${inspectRouteMotion})('transactions');
+            getComputedStyle(document.body).backgroundColor;
+            document.querySelector('#themeBtn').click(); document.querySelector('#privacyBtn').click();
+            const display = document.body.getAnimations({ subtree: true }).map((a) => [a.animationName || a.transitionProperty, a.effect.target.id, a.effect.target.className]);
             document.querySelector('#monthLabel').click();
             const sheet = document.querySelector('#modal').getAnimations({ subtree: true });
-            return { route: route.length, sheet: sheet.length, open: UI.isModalOpen(),
+            return { route: route.length, display, sheet: sheet.length, open: UI.isModalOpen(),
               focused: !!document.activeElement.closest('#modal .modal'), app: PesoPath.Store.get().settings.reduceMotion };
           })()`);
-          assert.deepStrictEqual(result, { route: 0, sheet: 0, open: true, focused: true, app });
+          assert.deepStrictEqual(result, { route: 0, display: [], sheet: 0, open: true, focused: true, app });
         }
       } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
     });
@@ -1020,27 +1142,41 @@ async function main() {
       await send('Page.navigate', { url: `${base}?platform=pwa&legacy=1` });
       for (let i = 0; i < 100 && !await evaluate(`!!navigator.serviceWorker.controller`); i++) await wait(50);
       assert(await evaluate(`!!navigator.serviceWorker.controller`), 'legacy worker must control the test page');
-      assert(await evaluate(`caches.has('pesopath-legacy-fixture')`), 'legacy assets must be cached');
+      assert(await evaluate(`caches.has('pesopath-${previousVersion}')`), 'legacy assets must be cached');
+      await evaluate(`(() => {
+        PesoPath.Store.reset('demo');
+        const s = PesoPath.Store.get().settings;
+        delete s.palette; delete s.accent;
+        s.privacy = true; s.theme = 'dark'; PesoPath.Store.save();
+      })()`);
       serveLegacy = false;
       await send('Page.navigate', { url: `${base}?platform=pwa&upgrade=1` });
       for (let i = 0; i < 100 && !await evaluate(`location.search.includes('upgrade=1') && !!window.PesoPath`); i++) await wait(50);
       const result = await evaluate(`({ legacy: !!window.__legacyUiLoaded, current: !!window.PesoPath })`);
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
-      await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      for (let i = 0; i < 100 && !await evaluate(`caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`); i++) await wait(50);
-      assert(await evaluate(`caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`), 'the new worker must activate');
+      assert(await evaluate(`(() => { const s = PesoPath.Store.get().settings; return s.theme === 'dark' && s.palette === 'classic' && s.accent === 'default'; })()`), 'old preferences must receive defaults without losing dark mode');
+      await route('settings');
+      await evaluate(`document.querySelector('[data-palette-choice="ember"]').click(); document.querySelector('[data-accent-choice="jade"]').click()`);
+      const upgraded = `caches.has('pesopath-${currentVersion}').then(async (found) => found && !(await caches.has('pesopath-${previousVersion}')))`;
+      for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
+      assert(await evaluate(upgraded), 'the new worker must activate');
       offline = true;
       await send('Page.navigate', { url: `${base}?platform=pwa&offline=1` });
       for (let i = 0; i < 100 && !await evaluate(`location.search.includes('offline=1') && !!window.PesoPath`); i++) await wait(50);
-      const restored = await evaluate(`({ current: !!window.PesoPath, privacy: UI.money(12345).includes('Hidden') })`);
-      assert(restored.current && restored.privacy, 'the current app and saved privacy setting must work offline');
+      const restored = await evaluate(`(async () => {
+        const root = document.documentElement;
+        await Promise.allSettled(document.body.getAnimations().map((animation) => animation.finished));
+        return { current: !!window.PesoPath, privacy: UI.money(12345).includes('Hidden'),
+          palette: root.dataset.palette, accent: root.dataset.accent, bg: getComputedStyle(document.body).backgroundColor };
+      })()`);
+      assert.deepStrictEqual(restored, { current: true, privacy: true, palette: 'ember', accent: 'jade', bg: 'rgb(32, 20, 16)' });
       offline = false;
     });
-    const selected = process.argv[2];
-    if (selected && !tests.some((item) => item.group === selected)) throw new Error(`Unknown UI test group: ${selected}`);
+    const selected = process.argv.slice(2);
+    for (const group of selected) if (!tests.some((item) => item.group === group)) throw new Error(`Unknown UI test group: ${group}`);
     let failures = 0;
-    for (const { group, name, run } of tests.filter((item) => !selected || item.group === selected)) {
+    for (const { name, run } of tests.filter((item) => !selected.length || selected.includes(item.group))) {
       try { await run(); console.log(`PASS ${name}`); }
       catch (error) { failures++; console.error(`FAIL ${name}: ${error.message}`); }
     }

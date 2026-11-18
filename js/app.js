@@ -18,6 +18,7 @@
     settings: 'Settings',
     more: 'More',
   };
+  const ROUTE_ORDER = Object.keys(ROUTES);
   const BOTTOM = { dashboard: 'Home', transactions: 'Activity', debts: 'Debts', installments: 'Plans', more: 'More' };
   const NAV_ICONS = {
     dashboard: '<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6"/>',
@@ -50,38 +51,57 @@
   const supportsBlur = () => window.CSS && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
 
   /* ---------- Render ---------- */
+  function syncDisplayButton(id, text, title, pressed, icon, lessMotion) {
+    const button = $('#' + id);
+    if (!button) return;
+    const before = button.getAttribute('aria-pressed');
+    const next = String(pressed);
+    if (before === next) return;
+    button.innerHTML = icon ? displayIcon(icon) : `<span>${text}</span>`;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.setAttribute('aria-pressed', next);
+    if (before !== null && !lessMotion) button.firstElementChild.classList.add('display-pop');
+  }
   function syncDisplaySettings() {
-    const { theme, privacy, surfaceStyle, reduceMotion } = S().settings;
+    const { theme, palette, accent, privacy, surfaceStyle, reduceMotion } = S().settings;
     const root = document.documentElement;
+    const appearanceChanged = root.dataset.theme !== theme || root.dataset.palette !== palette;
     const fallback = surfaceStyle !== 'solid' && (reducedTransparency.matches || forcedColors.matches || !supportsBlur());
     root.dataset.theme = theme;
+    root.dataset.palette = palette;
+    root.dataset.accent = accent;
     root.dataset.surface = surfaceStyle === 'solid' || fallback ? 'solid' : 'glass';
     const lessMotion = reduceMotion || reducedMotion.matches;
     root.dataset.reduceMotion = String(lessMotion);
     if (lessMotion) {
       $('#view > .route-entry')?.classList.remove('route-entry');
       $('#modal').classList.remove('sheet-entry');
+      document.querySelectorAll('.display-pop, .amount-pop').forEach((el) => el.classList.remove('display-pop', 'amount-pop'));
     }
     const surface = $('#settingsSurfaceStyle'), motion = $('#settingsReduceMotion'), hint = $('#settingsSurfaceHint');
     if (surface) surface.value = surfaceStyle;
     if (motion) motion.checked = reduceMotion;
     if (hint) hint.textContent = fallback ? 'Using Solid on this device.' : 'Applies to navigation and controls.';
+    for (const [key, value] of [['palette', palette], ['accent', accent]]) {
+      document.querySelectorAll(`[data-${key}-choice]`).forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset[`${key}Choice`] === value));
+      });
+    }
+    const modeHint = $('#settingsModeHint');
+    if (modeHint) modeHint.textContent = theme === 'light' ? 'Light' : palette === 'classic' ? 'OLED Black' : 'Dark';
     document.body.classList.toggle('privacy', !!privacy);
-    $('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#f4f7f5';
-    [['privacyBtn', privacy ? '👁 Show' : '🙈 Privacy'], ['iosPrivacyBtn', privacy ? 'Show' : 'Hide'], ['settingsPrivacyBtn', privacy ? 'Show' : 'Hide']].forEach(([id, text]) => {
-      const button = $('#' + id); if (!button) return;
-      if (id === 'iosPrivacyBtn') button.innerHTML = displayIcon(privacy ? 'show' : 'hide'); else button.textContent = text;
-      button.title = privacy ? 'Show amounts' : 'Hide amounts';
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-pressed', String(!!privacy));
-    });
-    [['themeBtn', theme === 'dark' ? '☀️ Light' : '🌙 Dark'], ['iosThemeBtn', theme === 'dark' ? 'Light' : 'Dark'], ['settingsThemeBtn', theme === 'dark' ? 'Light' : 'Dark']].forEach(([id, text]) => {
-      const button = $('#' + id); if (!button) return;
-      if (id === 'iosThemeBtn') button.innerHTML = displayIcon(theme === 'dark' ? 'light' : 'dark'); else button.textContent = text;
-      button.title = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-pressed', String(theme === 'dark'));
-    });
+    if (appearanceChanged) $('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+    const privacyLabel = privacy ? 'Show' : 'Hide';
+    const privacyTitle = `${privacyLabel} amounts`;
+    syncDisplayButton('privacyBtn', privacy ? '👁 Show' : '🙈 Privacy', privacyTitle, !!privacy, null, lessMotion);
+    syncDisplayButton('iosPrivacyBtn', privacyLabel, privacyTitle, !!privacy, privacy ? 'show' : 'hide', lessMotion);
+    syncDisplayButton('settingsPrivacyBtn', privacyLabel, privacyTitle, !!privacy, null, lessMotion);
+    const dark = theme === 'dark', themeLabel = dark ? 'Light' : 'Dark';
+    const themeTitle = `Switch to ${themeLabel.toLowerCase()} theme`;
+    syncDisplayButton('themeBtn', `${dark ? '☀️' : '🌙'} ${themeLabel}`, themeTitle, dark, null, lessMotion);
+    syncDisplayButton('iosThemeBtn', themeLabel, themeTitle, dark, themeLabel.toLowerCase(), lessMotion);
+    syncDisplayButton('settingsThemeBtn', themeLabel, themeTitle, dark, null, lessMotion);
   }
   function syncMonth() {
     const label = UI.monthName(ui.ym);
@@ -90,22 +110,44 @@
     $('#prevMonth').disabled = ui.ym === '1000-01';
     $('#nextMonth').disabled = ui.ym === '9999-12';
   }
-  function render() {
-    const r = route(), s = S();
-    syncDisplaySettings();
-    const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
-    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, label]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}>${navIcon(k)}${label}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
+  function mountNavigation() {
+    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, label]) =>
+      `<a class="nav-link" href="#/${k}">${navIcon(k)}${label}${k === 'installments' ? ' <span class="badge bad" id="navLateCount" style="margin-left:auto" hidden></span>' : ''}</a>`).join('');
     $('#bottomNav').innerHTML = Object.entries(BOTTOM).map(([k, label]) => {
-      const active = k === r || (k === 'more' && !Object.prototype.hasOwnProperty.call(BOTTOM, r));
       const name = label === ROUTES[k] ? '' : ` aria-label="${label}, ${ROUTES[k]}"`;
-      return `<a class="${active ? 'active' : ''}" href="#/${k}"${name}${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${label}</span></a>`;
+      return `<a href="#/${k}"${name}>${navIcon(k)}<span>${label}</span></a>`;
     }).join('');
+  }
+  function syncNavigation(r) {
+    const bottomRoute = Object.prototype.hasOwnProperty.call(BOTTOM, r) ? r : 'more';
+    for (const [selector, selected] of [['#nav a', r], ['#bottomNav a', bottomRoute]]) {
+      document.querySelectorAll(selector).forEach((link) => {
+        const active = link.hash === `#/${selected}`;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+      });
+    }
+    const lateCount = S().installments.filter((it) => Installments.stats(it).behind > 0).length;
+    const badge = $('#navLateCount');
+    badge.hidden = lateCount === 0;
+    badge.textContent = lateCount || '';
+  }
+  function render() {
+    const r = route();
+    syncDisplaySettings();
+    syncNavigation(r);
     $('#pageTitle').textContent = ROUTES[r];
     syncMonth();
     const view = $('#view'), previous = view.dataset.route;
     if (previous !== r) {
       const content = document.createElement('div');
-      if (previous && document.documentElement.dataset.reduceMotion !== 'true') content.className = 'route-entry';
+      if (previous && document.documentElement.dataset.reduceMotion !== 'true') {
+        content.className = 'route-entry';
+        content.style.setProperty('--route-shift', ROUTE_ORDER.indexOf(r) > ROUTE_ORDER.indexOf(previous) ? '5px' : '-5px');
+        content.addEventListener('animationend', (event) => {
+          if (event.target === content && event.animationName === 'route-enter') content.classList.remove('route-entry');
+        });
+      }
       view.textContent = '';
       view.appendChild(content);
       view.dataset.route = r;
@@ -483,6 +525,15 @@
   function bindSettings() {
     $('#settingsPrivacyBtn').onclick = togglePrivacy;
     $('#settingsThemeBtn').onclick = toggleTheme;
+    for (const key of Object.keys(Store.APPEARANCE)) {
+      document.querySelectorAll(`[data-${key}-choice]`).forEach((button) => {
+        button.onclick = () => {
+          const value = button.dataset[`${key}Choice`];
+          if (S().settings[key] === value) return;
+          S().settings[key] = value; Store.save(); syncDisplaySettings();
+        };
+      });
+    }
     $('#settingsSurfaceStyle').onchange = (event) => {
       S().settings.surfaceStyle = event.target.value; Store.save(); syncDisplaySettings();
     };
@@ -540,7 +591,15 @@
   $('#nextMonth').onclick = () => setMonth(Store.shiftMonth(ui.ym, 1));
   $('#monthLabel').onclick = chooseMonth;
   $('#quickAdd').onclick = () => A.addTx();
-  const togglePrivacy = () => { S().settings.privacy = !S().settings.privacy; Store.save(); if (route() === 'settings') syncDisplaySettings(); else render(); };
+  const togglePrivacy = () => {
+    S().settings.privacy = !S().settings.privacy; Store.save();
+    const view = $('#view');
+    if (view.dataset.route === 'settings' && route() === 'settings') { syncDisplaySettings(); return; }
+    render();
+    if (document.documentElement.dataset.reduceMotion !== 'true') {
+      view.querySelectorAll('span.amt').forEach((el) => el.classList.add('amount-pop'));
+    }
+  };
   const toggleTheme = () => { S().settings.theme = S().settings.theme === 'dark' ? 'light' : 'dark'; Store.save(); syncDisplaySettings(); };
   $('#privacyBtn').onclick = $('#iosPrivacyBtn').onclick = togglePrivacy;
   $('#themeBtn').onclick = $('#iosThemeBtn').onclick = toggleTheme;
@@ -560,6 +619,7 @@
 
   /* ---------- Boot ---------- */
   Guide.init({ ui, render, A });
+  mountNavigation();
   render();
   const boot = () => { if (S().settings.onboard.welcome) Guide.welcome(); };
   if (S().settings.pin) lock(boot); else boot();

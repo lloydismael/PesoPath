@@ -13,15 +13,17 @@ You can also open `index.html` directly in a browser, or run `npm start`. Run `n
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
 
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
-On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch themes. The bottom bar uses **Activity** for Transactions and **Plans** for Installments.
+On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch between Light and Dark. The bottom bar uses **Activity** for Transactions and **Plans** for Installments.
 
 Debt balances, due dates, and actions appear together on each card. Open **View timeline data** or **View chart data** to read labeled values without swiping sideways. The charts themselves can still scroll.
 
 ## Appearance
 
-Open **Settings → Appearance** to choose **Light** or **OLED Black**, and set **Surface style** to **Auto**, **Glass**, or **Solid**. Glass is an iOS-inspired web effect shared across platforms. It applies to navigation, the month picker, and dialog headers; financial cards stay opaque.
+In **Settings → Appearance**, choose **Classic**, **Lagoon**, **Ember**, or **Orchid**. Each palette has Light and Dark modes; Classic Dark keeps the pure OLED Black background. Keep the palette’s default accent or choose **Jade**, **Cobalt**, or **Iris**. Appearance preferences are saved on the device and included in JSON backups.
 
-Auto and Glass use Solid when blur is unsupported, Reduce Transparency is enabled, or forced colors are active. The selected style is kept for when Glass is available again. **Reduce motion** turns off transitions and also respects the operating system’s preference.
+**Surface style** offers **Auto**, **Glass**, or **Solid**. Glass is an iOS-inspired web effect for navigation and controls, not native Liquid Glass. Financial cards stay opaque. Auto and Glass fall back to Solid when blur is unsupported, Reduce Transparency is enabled, or forced colors are active.
+
+Pages glide in, and switching mode or showing and hiding amounts animates the controls. **Hide amounts** masks values immediately. Enable **Reduce motion** to turn off transitions; the app also respects the operating system’s setting.
 
 ### Press F5 to run & debug
 `.vscode/launch.json` is pre-configured, so you can just:

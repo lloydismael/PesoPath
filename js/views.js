@@ -525,6 +525,11 @@ const Views = (() => {
   }
 
   /* ---------- Settings ---------- */
+  function appearanceChoices(key, label) {
+    return `<fieldset class="appearance-choices"><legend>${label}</legend><div class="appearance-options">
+      ${Object.entries(Store.APPEARANCE[key]).map(([value, name]) => `<button class="btn appearance-choice" type="button" data-${key}-choice="${value}"><span class="appearance-swatch" aria-hidden="true"></span>${name}</button>`).join('')}
+      </div></fieldset>`;
+  }
   function settings() {
     const st = S().settings, gp = Guide.progress();
     return `<div class="grid g2"><div class="card"><h3 style="margin-bottom:12px">Financial preferences</h3>
@@ -538,7 +543,9 @@ const Views = (() => {
       </form></div>
       <div class="card"><h3>Appearance</h3>
         <div class="list">
-          <div class="item"><div class="grow">Theme<br><small>Light or OLED black</small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
+          <div class="item"><div class="grow">Color mode<br><small id="settingsModeHint"></small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
+          ${appearanceChoices('palette', 'Palette')}
+          ${appearanceChoices('accent', 'Accent')}
           <div class="item"><div class="grow"><label for="settingsSurfaceStyle">Surface style</label><br><small id="settingsSurfaceHint" role="status"></small></div>
             <select id="settingsSurfaceStyle" class="appearance-select" aria-describedby="settingsSurfaceHint"><option value="auto">Auto</option><option value="glass">Glass</option><option value="solid">Solid</option></select></div>
           <div class="item"><label class="check grow"><input id="settingsReduceMotion" type="checkbox"/> Reduce motion</label></div>

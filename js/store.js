@@ -35,9 +35,14 @@ const Store = (() => {
     ['Installments', '📦', '#f43f5e', 'savings'],
     ['Savings', '🐷', '#0ea5e9', 'savings'],
   ];
+  const APPEARANCE = Object.freeze({
+    palette: Object.freeze({ classic: 'Classic', lagoon: 'Lagoon', ember: 'Ember', orchid: 'Orchid' }),
+    accent: Object.freeze({ default: 'Theme default', jade: 'Jade', cobalt: 'Cobalt', iris: 'Iris' }),
+  });
   const defaultSettings = () => ({
     name: '', currency: '₱', paydays: [15, 30], monthlyIncome: 0, strategy: 'avalanche', customOrder: [],
-    extra: 0, starterEF: 20000, theme: 'light', surfaceStyle: 'auto', reduceMotion: false, privacy: false, rollover: false, pin: '',
+    extra: 0, starterEF: 20000, theme: 'light', palette: 'classic', accent: 'default',
+    surfaceStyle: 'auto', reduceMotion: false, privacy: false, rollover: false, pin: '',
   });
 
   /** Brand-new, empty workspace (used on first run and "Start fresh") */
@@ -152,7 +157,13 @@ const Store = (() => {
   function migrate(s) {
     if (!s.installments) s.installments = [];
     if (!s.categories.some((c) => c.name === 'Installments')) s.categories.push({ id: uid(), name: 'Installments', icon: '📦', color: '#f43f5e', group: 'savings' });
-    s.settings = { ...defaultSettings(), ...s.settings };
+    const defaults = defaultSettings();
+    s.settings = { ...defaults, ...s.settings };
+    if (!['light', 'dark'].includes(s.settings.theme)) s.settings.theme = defaults.theme;
+    for (const [key, choices] of Object.entries(APPEARANCE)) {
+      const value = s.settings[key];
+      if (typeof value !== 'string' || !Object.prototype.hasOwnProperty.call(choices, value)) s.settings[key] = defaults[key];
+    }
     if (!['auto', 'glass', 'solid'].includes(s.settings.surfaceStyle)) s.settings.surfaceStyle = 'auto';
     s.settings.reduceMotion = s.settings.reduceMotion === true;
     if (!s.settings.onboard) {
@@ -285,7 +296,7 @@ const Store = (() => {
   }
 
   return {
-    load, save, reset, replace, get, uid, todayISO, monthKey, shiftMonth, dateIn, isFirstRun: () => firstRun,
+    APPEARANCE, load, save, reset, replace, get, uid, todayISO, monthKey, shiftMonth, dateIn, isFirstRun: () => firstRun,
     cat, catByName, acct, accountBalance, totalAssets, liquid, totalDebt, installmentBalance, installmentMonthly, netWorth,
     txInMonth, monthTotals, expectedIncome, spendByCategory, budgetFor, avgMonthlyExpense,
     upsert, remove, payDebt, payInstallment, contributeGoal, payBill,
