@@ -6,17 +6,17 @@
   const ui = { ym: Store.monthKey(Store.todayISO()) };
 
   const ROUTES = {
-    dashboard: ['🏠', 'Dashboard', 'Your money at a glance'],
-    transactions: ['🧾', 'Transactions', 'Track every peso in and out'],
-    budget: ['🎯', 'Budget', 'Give every peso a job'],
-    debts: ['💳', 'Debts', 'Your path to debt freedom'],
-    installments: ['📦', 'Installments', 'Track every hulugan until it’s fully paid'],
-    goals: ['🐷', 'Goals', 'Emergency fund, sinking funds & wishlist'],
-    bills: ['📅', 'Bills', 'Due dates & subscriptions'],
-    reports: ['📊', 'Reports', 'Insights, trends & forecast'],
-    accounts: ['🏦', 'Accounts', 'Banks, e-wallets, cash & categories'],
-    settings: ['⚙️', 'Settings', 'Preferences, backup & privacy'],
-    more: ['☰', 'More', ''],
+    dashboard: 'Dashboard',
+    transactions: 'Transactions',
+    budget: 'Budget',
+    debts: 'Debts',
+    installments: 'Installments',
+    goals: 'Goals',
+    bills: 'Bills',
+    reports: 'Reports',
+    accounts: 'Accounts',
+    settings: 'Settings',
+    more: 'More',
   };
   const BOTTOM = ['dashboard', 'transactions', 'debts', 'installments', 'more'];
   const NAV_ICONS = {
@@ -42,7 +42,7 @@
   };
   const displayIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${DISPLAY_ICONS[name]}</svg>`;
   const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString('en-PH', { month: 'long' }));
-  const route = () => { const r = location.hash.replace('#/', ''); return ROUTES[r] ? r : 'dashboard'; };
+  const route = () => { const r = location.hash.replace('#/', ''); return Object.hasOwn(ROUTES, r) ? r : 'dashboard'; };
 
   const reducedTransparency = matchMedia('(prefers-reduced-transparency: reduce)');
   const forcedColors = matchMedia('(forced-colors: active)');
@@ -89,13 +89,12 @@
     const r = route(), s = S();
     syncDisplaySettings();
     const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
-    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, [, label]]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}>${navIcon(k)}${label}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
+    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, label]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}>${navIcon(k)}${label}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
     $('#bottomNav').innerHTML = BOTTOM.map((k) => {
       const active = k === r || (k === 'more' && !BOTTOM.includes(r));
-      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${k === 'dashboard' ? 'Home' : ROUTES[k][1]}</span></a>`;
+      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${k === 'dashboard' ? 'Home' : ROUTES[k]}</span></a>`;
     }).join('');
-    $('#pageTitle').textContent = ROUTES[r][1];
-    $('#pageSub').textContent = ROUTES[r][2];
+    $('#pageTitle').textContent = ROUTES[r];
     syncMonth();
     $('#view').dataset.route = r;
     $('#view').innerHTML = Views[r](ui.ym, ui);

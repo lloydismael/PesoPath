@@ -352,6 +352,58 @@ async function main() {
         assert.strictEqual(today.label.trim(), today.expected, 'the shortcut must return to the current month');
       });
     }
+    test('layout', 'Dashboard prioritizes the selected month without obscuring overdue payments', async () => {
+      await navigate('ios');
+      const result = await evaluate(`(() => {
+        const { Store } = PesoPath, state = Store.get(), account = state.accounts[0];
+        const month = Store.monthKey(Store.todayISO());
+        state.settings.currency = 'PHP';
+        state.accounts = [{ ...account, opening: 10000 }];
+        state.debts = []; state.bills = []; state.budgets = {};
+        state.transactions = [{ type: 'income', accountId: account.id, amount: 500, date: month + '-01' },
+          { type: 'expense', accountId: account.id, amount: 700, date: month + '-01' }];
+        state.installments = [{ id: 'overdue-fixture', name: 'LongInstallmentName'.repeat(12), monthly: 999999999999, terms: 3,
+          start: Store.shiftMonth(month, -4), dueDay: 1, paidTerms: 0 }];
+        PesoPath.render();
+        const page = document.querySelector('#view');
+        const summary = () => page.querySelector('[data-dashboard-section="monthly"]')?.textContent.trim().replace(/\\s+/g, ' ');
+        const due = page.querySelector('[data-dashboard-section="due"]');
+        const pay = due?.querySelector('[data-action="payInst"]');
+        const before = { sections: [...page.querySelectorAll('[data-dashboard-section]')].map((el) => el.dataset.dashboardSection),
+          summary: summary(), expectedLeft: UI.moneyText(-200), expectedCash: UI.moneyText(Store.liquid()), due: due?.textContent };
+        document.documentElement.style.fontSize = '200%';
+        const fits = document.documentElement.scrollWidth === innerWidth && pay?.getBoundingClientRect().right <= innerWidth;
+        document.querySelector('#prevMonth').click();
+        const after = summary();
+        const sameDue = due?.textContent === page.querySelector('[data-dashboard-section="due"]')?.textContent;
+        document.querySelector('#iosPrivacyBtn').click();
+        return { ...before, fits, after, sameDue, hidden: summary() };
+      })()`);
+      assert.deepStrictEqual(result.sections, ['monthly', 'due', 'net-worth']);
+      assert(result.summary.includes(`Left to spend ${result.expectedLeft}`));
+      assert.match(result.summary, /Spent more than earned/);
+      assert(result.after.includes(`Cash on hand ${result.expectedCash}`));
+      assert.match(result.due, /Overdue/);
+      assert(result.sameDue, 'changing months must not change due-soon items');
+      assert(result.fits, 'the long name and amount must leave Pay on-screen with enlarged text');
+      assert.match(result.hidden, /Cash on hand Hidden/);
+      assert(!result.hidden.includes(result.expectedCash), 'the balance must be hidden in privacy mode');
+
+      await navigate('web', 1280, 800, false);
+      const desktop = await evaluate(`(() => {
+        const { Store } = PesoPath;
+        const section = (name) => document.querySelector('[data-dashboard-section="' + name + '"]');
+        const demo = document.querySelector('.demo-banner')?.textContent;
+        const monthly = section('monthly')?.getBoundingClientRect(), due = section('due')?.getBoundingClientRect();
+        Store.reset('empty'); PesoPath.render();
+        return { demo, sideBySide: monthly?.top === due?.top && monthly?.right < due?.left,
+          empty: section('monthly')?.textContent, due: section('due')?.textContent };
+      })()`);
+      assert.match(desktop.demo, /Demo mode.*Sample data/);
+      assert(desktop.sideBySide, 'desktop should keep due payments beside the monthly summary');
+      assert.match(desktop.empty, /Cash on hand/);
+      assert.match(desktop.due, /No bills yet/);
+    });
     test('modal', 'non-dismissible and replacement dialogs preserve scroll and focus', async () => {
       await navigate('ios');
       const before = await evaluate(`(() => {
