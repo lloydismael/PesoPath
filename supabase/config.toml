@@ -1,0 +1,23 @@
+project_id = "pesopath-sync-local"
+
+[api]
+enabled = true
+port = 55481
+schemas = ["public"]
+
+[db]
+port = 55482
+shadow_port = 55480
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[studio]
+port = 55483
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5173"
+additional_redirect_urls = ["http://127.0.0.1:5173/auth/callback.html"]
+enable_anonymous_sign_ins = false
