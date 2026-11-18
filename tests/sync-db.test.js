@@ -13,7 +13,8 @@ const fixture = `
   create role anon; create role authenticated;
   create schema auth;
   create table auth.users (id uuid primary key);
-  create table auth.sessions (id uuid primary key, user_id uuid references auth.users on delete cascade, not_after timestamptz);
+  create table auth.sessions (id uuid primary key, user_id uuid references auth.users on delete cascade, not_after timestamptz, created_at timestamptz default now(), refreshed_at timestamp);
+  create table auth.mfa_amr_claims (session_id uuid references auth.sessions on delete cascade, authentication_method text, created_at timestamptz default now());
   insert into auth.users values ('${a}'), ('${b}');
   insert into auth.sessions (id, user_id) values ('${sa}', '${a}'), ('${sb}', '${b}');
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
@@ -42,6 +43,7 @@ async function run(name, fn) {
       await db.exec(fixture);
       const sql = readFileSync(migrationPath, 'utf8');
       await db.exec(sql);
+      if (name.startsWith('deletion')) await db.exec(readFileSync(resolve(__dirname, '..', 'supabase', 'migrations', '20261118000100_delete_account.sql'), 'utf8'));
       await login(db, a, sa);
       await fn(db);
     } finally { await db.close(); }
@@ -62,6 +64,37 @@ async function run(name, fn) {
     await login(db, null, null);
     await assert.rejects(rpc(db, 'budget_bootstrap()'), { code: '42501' });
     await assert.rejects(rpc(db, 'budget_create($1)', [batch(3, [])]), { code: '42501' });
+  });
+
+  await run('deletion requires a fresh OAuth session belonging to the verified caller and removes only their records', async (db) => {
+    const saved = batch(1, [change('accounts', 'wallet', account())]);
+    await rpc(db, 'budget_create($1)', [saved]);
+    await login(db, b, sb);
+    await rpc(db, 'budget_create($1)', [saved]);
+    await db.exec(`reset role;
+      update auth.sessions set created_at = now() - interval '10 minutes', refreshed_at = now() where id = '${sa}';
+      insert into auth.mfa_amr_claims (session_id, authentication_method, created_at) values ('${sa}', 'oauth', now() - interval '10 minutes'), ('${sb}', 'password', now());`);
+    await login(db, null, null);
+    await assert.rejects(rpc(db, 'budget_delete_account()'), { code: '42501' });
+    await login(db, a, sb);
+    await assert.rejects(rpc(db, 'budget_delete_account()'), { code: '42501' });
+    await login(db, b, sb);
+    await assert.rejects(rpc(db, 'budget_delete_account()'), { code: '42501' });
+    await login(db, a, sa);
+    await assert.rejects(rpc(db, 'budget_delete_account()'), { code: '42501' });
+    await db.exec(`reset role;
+      update auth.sessions set created_at = now() where id = '${sa}';
+      update auth.mfa_amr_claims set created_at = now() where session_id = '${sa}';`);
+    await login(db, a, sa);
+    assert.equal(await rpc(db, 'budget_delete_account()'), true);
+    await assert.rejects(rpc(db, 'budget_bootstrap()'), { code: '42501' });
+    await assert.rejects(rpc(db, 'budget_create($1)', [saved]), { code: '42501' });
+    await login(db, b, sb);
+    assert.equal((await rpc(db, 'budget_bootstrap()')).hasWorkspace, true);
+    await db.exec('reset role');
+    for (const table of ['workspaces', 'heads', 'batches']) {
+      assert.equal((await db.query(`select count(*)::int as n from budget_private.${table} where owner = $1`, [a])).rows[0].n, 0);
+    }
   });
 
   await run('replays the exact create once and refuses changed receipts or a second create', async (db) => {

@@ -1,6 +1,6 @@
 # 🌿 PesoPath v1.2: Budget Tracker, Debt-Freedom Planner & Installment Tracker
 
-PesoPath is built with plain HTML, CSS and JavaScript. There is no build step and nothing to install. All data is saved in your browser's **localStorage**.
+PesoPath is built with plain HTML, CSS and JavaScript. Guest mode needs no build step and stores its budget on the device. Optional Google sign-in links a separate Supabase budget; it never automatically uploads Guest records.
 
 > **Live app:** <https://lloydismael.github.io/PesoPath/> — hosted free on GitHub Pages, so it installs as a PWA on your phone.
 
@@ -16,6 +16,18 @@ Tap the month in the header to choose a month and year, or use the arrows to mov
 On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch between Light and Dark. The bottom bar uses **Activity** for Transactions and **Plans** for Installments.
 
 Debt balances, due dates, and actions appear together on each card. Open **View timeline data** or **View chart data** to read labeled values without swiping sideways. The charts themselves can still scroll.
+
+## Google sign-in and budget sync
+
+**Settings → Account & sync** stays Guest-only unless the app is configured. Google verifies identity; financial records and notes go to Supabase, not Google. Guest data stays separate. After signing in, explicitly open an existing cloud budget, upload a copy of Guest, or start blank. Sync runs while the app is open and resumes when it reconnects. Keep the app signed in to retry pending changes, or export a private copy before signing out and discarding them.
+
+For a dedicated HTTPS staging site, use Node 22+, install dependencies with `npm ci`, then set `PESOPATH_SUPABASE_URL` (the HTTPS project origin), `PESOPATH_SUPABASE_PUBLISHABLE_KEY` (an `sb_publishable_…` key), and `PESOPATH_SYNC_WEB_ORIGIN` (the exact dedicated web origin, with no path). Run `npm run web:copy` and serve the resulting `dist` from that origin’s root. The SDK is bundled locally. Shared GitHub Pages, unconfigured packages, and native Android stay Guest-only.
+
+The Supabase project owner must apply the migrations, enable Google OAuth privately, and register `/auth/callback.html` on that origin as the app return URL. Register Supabase’s HTTPS Auth callback with Google, not the app callback. Serve the app callback with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; do not log its query string. Keep all Google credentials and privileged Supabase keys out of the app and repository. Use a dedicated project with only the intended sign-in provider and no unrelated data.
+
+After staging proves fresh Google confirmation and server-side cascade, `PESOPATH_SYNC_ALLOW_DELETION=1` enables the deletion button. It removes the PesoPath account, its active cloud records and local changes on the initiating device—not the Google account or Guest budget. Other offline devices and provider backups can retain copies; verify backup retention for the chosen plan. Sync is not end-to-end encrypted, and the device PIN is only a local screen lock.
+
+`npm test`, `npm run test:sync-db`, and `npm run test:ui -- sync sync-storage pwa` use synthetic fixtures; they do not verify managed Supabase Auth/PostgREST, concurrent server sessions, or an installed Safari Home Screen PWA. Use only synthetic budgets for staging verification and do not enable live sync before those checks pass.
 
 ## Appearance
 
@@ -118,7 +130,7 @@ npm run ios:open          # opens ios/App/App.xcworkspace in Xcode
 ```
 In Xcode: select the **App** target → *Signing & Capabilities* → choose your Team (add your Apple ID under *Xcode → Settings → Accounts* if it's not listed) → pick your iPhone as the destination → **Run** (⌘R).
 
-Requirements on that Mac: Xcode 15+, CocoaPods (`brew install cocoapods`), Node 20+.
+Requirements on that Mac: Xcode 15+, CocoaPods (`brew install cocoapods`), Node 22+.
 
 CLI equivalent (device must be trusted + connected):
 ```bash

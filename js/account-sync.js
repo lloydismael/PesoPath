@@ -149,15 +149,9 @@ const AccountSync = (() => {
       publish(ctx, next); broadcast();
     });
     const deleteAccount = () => exclusive(async () => {
-      if (!context || !identity.deleteAccount || !identity.reauthenticate) return;
       const ctx = context;
-      const confirmed = await identity.reauthenticate();
-      if (confirmed?.owner !== ctx.owner || !await checkLease(ctx)) fail('reauth');
-      await identity.deleteAccount(ctx.owner);
-      ctx.engine.stop();
-      await cache.forget(ctx.owner, ctx.epoch);
-      leave(); broadcast();
-      await identity.signOut();
+      if (!ctx || !identity.reauthenticate || !await checkLease(ctx)) return;
+      await identity.reauthenticate(ctx.owner);
     });
     const resume = () => exclusive(async () => {
       if (!visible()) return;
@@ -189,7 +183,7 @@ const AccountSync = (() => {
       const user = await identity.signIn();
       if (user) await select(user);
     }).then(syncNow), openExisting, createBlank: () => initialize(false), uploadGuest: () => initialize(true), syncNow, useCloud, signOut,
-      deleteAccount: identity.deleteAccount && identity.reauthenticate ? deleteAccount : null };
+      deleteAccount: identity.reauthenticate ? deleteAccount : null };
   }
 
   return { create };

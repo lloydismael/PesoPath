@@ -614,7 +614,7 @@
       if (sync.state().issue === 'pending') accountNotice('Sign out with pending edits?', 'Stay signed in to sync later, or export a copy. Discarding removes pending changes from this device.', 'syncDiscard', 'Discard & sign out');
     },
     syncDiscard: async () => { closeModal(); await sync.signOut(true); },
-    syncDelete: () => accountNotice('Delete PesoPath account?', 'This deletes your active cloud budget, not your Google account. Export a copy first. You’ll need to sign in to the same Google account again.', 'syncConfirmDelete', 'Confirm with Google'),
+    syncDelete: () => accountNotice('Delete PesoPath account?', 'Signing in again with the same Google account deletes your cloud budget and unsynced edits. Export a copy first. Your Google account and Guest budget stay intact.', 'syncConfirmDelete', 'Confirm with Google'),
     syncConfirmDelete: async () => { closeModal(); await sync.deleteAccount(); },
   });
 

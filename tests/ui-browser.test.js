@@ -25,7 +25,7 @@ async function main() {
   const portFile = path.join(profile, 'DevToolsActivePort');
   let serveLegacy = false, offline = false, downloadResponse = 'available';
   const downloadRequests = [];
-  const previousVersion = '1.2.6', currentVersion = '1.2.7';
+  const previousVersion = '1.2.7', currentVersion = '1.2.8';
   const legacyWorker = `
     const CACHE = 'pesopath-${previousVersion}';
     self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=${previousVersion}', './js/ui.js?v=${previousVersion}'])).then(() => self.skipWaiting())));
@@ -92,7 +92,7 @@ async function main() {
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-      const platform = new URLSearchParams(location.search).get('platform');
+      const platform = new URLSearchParams(location.search).get('platform') || (location.hash === '#/offline-check' ? 'pwa' : null);
       if (platform === 'ios' || platform === 'ios-browser') Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' });
       if (platform === 'android' || platform === 'android-browser') Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' });
       if (platform === 'ipad-browser') {
@@ -1273,13 +1273,6 @@ async function main() {
     test('sync', 'opt-in cloud workspace preserves Guest and atomically queues a debt payment', async () => {
       await navigate('browser');
       await evaluate(`(async () => {
-        window.loadSync = async (doc) => {
-          for (const module of ['sync-data', 'sync-engine', 'sync-cache', 'account-sync']) await new Promise((resolve, reject) => {
-            const script = doc.createElement('script'); script.src = 'js/' + module + '.js'; script.onload = resolve;
-            script.onerror = () => reject(new Error('Missing ' + module)); doc.head.appendChild(script);
-          });
-        };
-        await loadSync(document);
         PesoPath.Store.reset('empty');
         PesoPath.Store.get().settings.monthlyIncome = 1234;
         PesoPath.Store.get().settings.privacy = true;
@@ -1342,7 +1335,6 @@ async function main() {
         const loaded = new Promise((resolve) => { frame.onload = resolve; });
         frame.src = '/?platform=browser#/debts'; document.body.appendChild(frame); await loaded;
         window.second = frame.contentWindow;
-        await loadSync(second.document);
         await second.PesoPath.enableAccountSync(accountTestOptions);
         second.document.querySelector('[data-action="editDebt"][data-id="loan"]').click();
         window.oldSubmit = second.document.querySelector('#mform button[type="submit"]');
@@ -1371,10 +1363,6 @@ async function main() {
     test('sync', 'retrying an interrupted initial create uses the same receipt and never uploads demo data', async () => {
       await navigate('browser');
       await evaluate(`(async () => {
-        for (const module of ['sync-data', 'sync-engine', 'sync-cache', 'account-sync']) await new Promise((resolve, reject) => {
-          const script = document.createElement('script'); script.src = 'js/' + module + '.js'; script.onload = resolve;
-          script.onerror = () => reject(new Error('Missing ' + module)); document.head.appendChild(script);
-        });
         window.testCreate = { batches: [], bootstraps: 0, cancel: true };
         const identity = { current: async () => testCreate.session || null, signIn: async () => testCreate.cancel ? null : (testCreate.session = { owner: 'create-test' }), signOut: async () => { testCreate.session = null; } };
         const transport = {
@@ -1410,12 +1398,24 @@ async function main() {
       assert.equal(await evaluate(`PesoPath.Store.get().transactions.length`), 0);
       assert.equal(await evaluate(`JSON.parse(localStorage.getItem('pesopath:v1')).settings.onboard.demo`), true);
     });
+    test('sync-storage', 'forgetting a deleted account does not evict a different active account', async () => {
+      await navigate('browser');
+      const result = await evaluate(`(async () => {
+        const cache = await SyncCache.openSyncCache(indexedDB);
+        const old = await cache.activate('deleted-owner');
+        await cache.commit(old.owner, old.epoch, (journal) => { journal.records.push({ kind: 'budgets', id: 'food', data: 100 }); });
+        const other = await cache.activate('different-owner');
+        await cache.removeOwner('deleted-owner');
+        const remains = (await cache.active()).epoch === other.epoch;
+        const reopened = await cache.activate('deleted-owner');
+        const records = (await cache.read(reopened.owner, reopened.epoch)).records;
+        cache.close();
+        return { remains, records };
+      })()`);
+      assert.deepEqual(result, { remains: true, records: [] });
+    });
     test('sync-storage', 'IndexedDB rolls back budget and queue together and fences an old workspace', async () => {
       await navigate('browser');
-      await evaluate(`new Promise((resolve, reject) => {
-        const script = document.createElement('script'); script.src = 'js/sync-cache.js';
-        script.onload = resolve; script.onerror = () => reject(new Error('Missing sync cache')); document.head.appendChild(script);
-      })`);
       const result = await evaluate(`(async () => {
         const cache = await SyncCache.openSyncCache(indexedDB);
         const a = await cache.activate('ownerA');
@@ -1458,8 +1458,8 @@ async function main() {
       for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
       assert(await evaluate(upgraded), 'the new worker must activate');
       offline = true;
-      await send('Page.navigate', { url: `${base}?platform=pwa&offline=1` });
-      for (let i = 0; i < 100 && !await evaluate(`location.search.includes('offline=1') && !!window.PesoPath`); i++) await wait(50);
+      await send('Page.navigate', { url: `${base}index.html#/offline-check` });
+      for (let i = 0; i < 100 && !await evaluate(`location.hash === '#/offline-check' && !!window.PesoPath`); i++) await wait(50);
       const restored = await evaluate(`(async () => {
         const root = document.documentElement;
         await Promise.allSettled(document.body.getAnimations().map((animation) => animation.finished));

@@ -1,22 +1,30 @@
 /* PesoPath — service worker (offline app shell) */
-const VERSION = '1.2.7';
+const VERSION = '1.2.8';
 const CACHE = `pesopath-${VERSION}`;
-
+const root = new URL('./', self.location.href).href;
+const index = new URL('./index.html', root).href;
 const SHELL = [
-  './',
   './index.html',
-  // Keep these asset versions in sync with index.html.
-  ...['./css/styles.css', './js/installments.js', './js/store.js', './js/debt.js', './js/ui.js', './js/views.js', './js/guide.js', './js/app.js', './js/mobile-download.js'].map((path) => `${path}?v=${VERSION}`),
+  `./css/styles.css?v=${VERSION}`,
+  ...['platform', 'installments', 'store', 'debt', 'ui', 'views', 'guide', 'app', 'mobile-download', 'sync-config',
+    'sync-data', 'sync-cache', 'sync-engine', 'sync-transport', 'sync-lock', 'account-sync', 'sync-auth', 'sync-bootstrap']
+    .map((name) => `./js/${name}.js?v=${VERSION}`),
+  // Configured builds add the local SDK here.
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon-180.png',
 ];
+const assets = new Set(SHELL.map((path) => new URL(path, root).href));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(SHELL.map((path) => new Request(new URL(path, root), {
+        credentials: 'omit', redirect: 'error', cache: 'reload',
+      }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -32,34 +40,17 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.includes('/downloads/')) return;
-
-  // Navigations: try the network so updates land, fall back to the cached shell offline.
+  if (request.method !== 'GET' || request.headers?.has('Authorization') || request.headers?.has('apikey')) return;
+  const url = request.url.split('#', 1)[0];
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
-          return response;
-        })
-        .catch(() => caches.open(CACHE).then((cache) => cache.match('./index.html').then((hit) => hit || cache.match('./'))))
-    );
+    if (url !== root && url !== index) return;
+    event.respondWith(fetch(request).catch(async (error) => {
+      const cached = await (await caches.open(CACHE)).match(index);
+      if (cached) return cached;
+      throw error;
+    }));
     return;
   }
-
-  // Assets: cache-first, refreshed in the background.
-  event.respondWith(
-    caches.open(CACHE).then((cache) => cache.match(request).then((hit) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response && response.ok) cache.put(request, response.clone());
-          return response;
-        })
-        .catch(() => hit);
-      return hit || network;
-    }))
-  );
+  if (!assets.has(url)) return;
+  event.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(request)) || fetch(request)));
 });

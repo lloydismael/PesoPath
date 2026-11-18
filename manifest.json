@@ -1,7 +1,7 @@
 {
   "name": "PesoPath — Budget & Debt-Free Tracker",
   "short_name": "PesoPath",
-  "description": "Budget tracker, debt-freedom planner and installment tracker. All data stays on your device.",
+  "description": "Offline-first budget tracker, debt-freedom planner and installment tracker. Cloud sync is optional.",
   "id": "./",
   "start_url": "./index.html",
   "scope": "./",

@@ -58,7 +58,13 @@ const SyncCache = (() => {
       store.delete(key(owner)); store.delete('lease');
     });
     const deactivate = (owner, epoch) => forOwner('readwrite', owner, epoch, (store) => store.delete('lease'));
-    return { active, activate, read, commit, forget, deactivate, close: () => db.close() };
+    const removeOwner = (owner) => transaction('readwrite', (store, read) => {
+      read('lease', (lease) => {
+        store.delete(key(owner));
+        if (lease?.owner === owner) store.delete('lease');
+      });
+    });
+    return { active, activate, read, commit, forget, deactivate, removeOwner, close: () => db.close() };
   }
   return { openSyncCache };
 })();
