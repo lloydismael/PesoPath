@@ -268,12 +268,23 @@ const Views = (() => {
 
     let body = '';
     if (tab === 'list') {
-      body = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Debt</th><th>Type</th><th class="num">Balance</th><th class="num">APR</th><th class="num">Minimum</th><th class="num">Due</th><th>Flag</th><th></th></tr></thead><tbody>
-      ${s.debts.map((d) => { const f = DebtEngine.flag(d); const paid = pct((+d.original || +d.balance) - d.balance, +d.original || +d.balance); return `<tr><td><b>${esc(d.name)}</b><div style="width:140px;margin-top:4px">${progress(paid)}</div><small>${paid}% paid</small></td><td>${DEBT_TYPES[d.type] || d.type}</td><td class="num">${money(d.balance)}</td><td class="num">${d.apr}%</td><td class="num">${money(d.minPayment)}</td><td class="num">Day ${d.dueDay}</td><td><span class="badge ${f.cls}">${f.label}</span></td>
-        <td><div class="row-actions">${d.balance > 0 ? `<button class="btn sm" data-action="payDebt" data-id="${d.id}">Pay</button>` : ''}<button class="icon-btn" data-action="editDebt" data-id="${d.id}" aria-label="Edit debt ${esc(d.name)}">✎</button><button class="icon-btn" data-action="delDebt" data-id="${d.id}" aria-label="Delete debt ${esc(d.name)}">🗑</button></div></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty"><div style="font-size:34px">💳</div>No debts yet. Click “＋ Add debt” for each credit card, loan or lending app.</td></tr>'}
-      </tbody></table></div>
-      <div style="margin-top:10px" class="badges"><span class="badge bad">🔴 APR ≥ 24% or overdue = Urgent</span><span class="badge warn">🟠 Due within 7 days</span><span class="badge ok">🟢 Low interest / stable</span></div>
-      <details class="view-details"><summary>Details</summary><p class="muted">Track fixed-term purchases in <a href="#/installments">Installments</a>.</p></details></div>`;
+      const rows = s.debts.map((d) => {
+        const flag = DebtEngine.flag(d);
+        const original = +d.original || +d.balance;
+        const paid = pct(original - d.balance, original);
+        const name = esc(d.name), id = esc(d.id);
+        return `<li class="record debt-record card">
+          <div class="record-heading"><div><h3>${name}</h3><small>${esc(DEBT_TYPES[d.type] || d.type)}</small></div><span class="badge ${flag.cls}">${flag.label}</span></div>
+          ${UI.recordFacts([['Balance', money(d.balance)], ['Minimum', money(d.minPayment)], ['APR', `${esc(d.apr)}%`], ['Due', `Day ${esc(d.dueDay)}`]])}
+          <div class="debt-progress"><small>${paid}% paid</small>${progress(paid)}</div>
+          <div class="row-actions debt-actions">
+            ${d.balance > 0 ? `<button class="btn sm" data-action="payDebt" data-id="${id}" aria-label="Pay debt ${name}">Pay</button>` : ''}
+            <button class="btn ghost sm" data-action="editDebt" data-id="${id}" aria-label="Edit debt ${name}">Edit</button>
+            <button class="btn ghost sm" data-action="delDebt" data-id="${id}" aria-label="Delete debt ${name}">Delete</button>
+          </div></li>`;
+      }).join('');
+      body = `${rows ? `<ul class="record-list debt-records" role="list">${rows}</ul>` : '<div class="card empty">No debts yet. Use “＋ Add debt” to start.</div>'}
+      <details class="view-details"><summary>About debt status</summary><p class="muted">Overdue debts and APRs of 24% or more are urgent. Track fixed-term purchases in <a href="#/installments">Installments</a>.</p></details>`;
     } else if (tab === 'plan') {
       const plan = debtPlan();
       const ordered = DebtEngine.order(s.debts, s.settings.strategy, s.settings.customOrder);
@@ -362,9 +373,12 @@ const Views = (() => {
     const t = new Date(), dim = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
     const tx = lw + (Installments.monthsBetween(from, nowYm()) + (t.getDate() - 1) / dim) * cw;
     if (tx >= lw && tx <= w) g += `<line x1="${tx}" y1="${top - 6}" x2="${tx}" y2="${h}" stroke="var(--bad)" stroke-width="2" stroke-dasharray="4 3"/><text x="${tx}" y="${H - 3}" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--bad)">Today</text>`;
-    const rows = list.map(({ it, st }) => `<tr><th scope="row">${esc(it.name)}</th><td>${esc(monthName(it.start))}</td><td>${esc(monthName(st.endYm))}</td><td>${st.paid} / ${st.terms}</td><td>${st.behind}</td></tr>`).join('');
+    const records = list.map(({ it, st }) => [it.name, [
+      ['Starts', esc(monthName(it.start))], ['Ends', esc(monthName(st.endYm))],
+      ['Terms paid', `${st.paid} / ${st.terms}`], ['Late terms', st.behind],
+    ]]);
     return `<div class="chart-scroll timeline-chart"><svg aria-hidden="true" viewBox="0 0 ${w + 40} ${H}" width="100%">${g}</svg></div><small class="chart-scroll-hint">Scroll to see the full chart</small>
-      <details class="chart-data"><summary>View timeline data</summary><div class="table-wrap"><table><thead><tr><th scope="col">Installment</th><th scope="col">Starts</th><th scope="col">Ends</th><th scope="col">Paid / total terms</th><th scope="col">Late terms</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+      ${UI.recordDisclosure('View timeline data', records)}`;
   }
 
   function installments(ym, ui) {
@@ -386,7 +400,7 @@ const Views = (() => {
       <div class="card" style="display:flex;gap:14px;align-items:center">${UI.ring(pct(paidAmt, total), 84, '', '#f43f5e')}<div class="stat"><div class="label">Overall progress</div><div style="font-weight:700">${money(paidAmt)}</div><small>of ${money(total)} paid</small></div></div>
       <div class="card stat"><div class="label">Installment-free by</div><div class="value">${lastEnd ? esc(monthName(lastEnd)) : '🎉 Now'}</div><small>Total interest across plans: ${money(interest)}</small></div>
     </div>
-    ${late.length ? `<div class="tip" style="margin-top:16px;background:var(--bad-50)">⚠️ <div><b>${late.length} installment(s) behind schedule:</b> ${late.map((x) => `${esc(x.it.name)} (${x.st.behind} term)`).join(', ')}. Pay these first to avoid late fees and credit-score damage.</div></div>` : ''}
+    ${late.length ? `<div class="tip installment-alert" style="margin-top:16px;background:var(--bad-50)">⚠️ <div><b>${late.length} installment(s) behind schedule:</b> ${late.map((x) => `${esc(x.it.name)} (${x.st.behind} term)`).join(', ')}. Pay these first to avoid late fees and credit-score damage.</div></div>` : ''}
     <div class="toolbar" style="margin-top:16px"><button class="btn primary sm" data-action="addInst">＋ Add installment</button><div class="tabs">${[['active', `Active (${active.length})`], ['timeline', 'Timeline'], ['done', `Completed (${done.length})`]].map(([k, l]) => `<button class="tab ${tab === k ? 'active' : ''}" data-action="tab" data-key="instTab" data-id="${k}">${l}</button>`).join('')}</div>
       <span style="flex:1"></span><div class="seg-legend"><span><i style="background:linear-gradient(90deg,#f43f5e,#8b5cf6,#0ea5e9)"></i>Paid</span><span><i style="background:var(--warn)"></i>Next due</span><span><i style="background:var(--bad)"></i>Late</span><span><i style="background:var(--line)"></i>Upcoming</span></div></div>`;
 

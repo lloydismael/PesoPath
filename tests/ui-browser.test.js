@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|display|calendar|charts|layout|pwa|downloads]
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|display|calendar|charts|layout|portrait|pwa|downloads]
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -265,13 +265,13 @@ async function main() {
             center: document.querySelector('#view svg text.amt').textContent,
             filter: getComputedStyle(document.querySelector('#view svg text.amt')).filter,
             labelSize: parseFloat(getComputedStyle(label).fontSize) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-            table: !!document.querySelector('.chart-data') };
+            hasData: !!document.querySelector('.chart-data') };
         })()`);
         assert.match(result.title, /Hidden/, 'chart tooltip exposed an amount');
         assert.strictEqual(result.center, 'Hidden', 'chart center exposed an amount');
         assert.strictEqual(result.filter, 'none', 'the Hidden label must remain readable');
         assert(result.labelSize >= 12, `chart label is only ${result.labelSize.toFixed(1)}px`);
-        assert(result.table, 'chart data must have a readable text alternative');
+        assert(result.hasData, 'chart data must have a readable text alternative');
       });
       test('charts', `${platform}: the installment timeline is readable and has a data alternative`, async () => {
         await navigate(platform);
@@ -281,10 +281,11 @@ async function main() {
           const svg = [...document.querySelectorAll('#view svg')].find((el) => el.viewBox.baseVal.width >= 980);
           const label = svg.querySelector('text');
           return { labelSize: parseFloat(getComputedStyle(label).fontSize) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width,
-            rows: document.querySelectorAll('.chart-data tbody tr').length, installments: PesoPath.Store.get().installments.length };
+            names: [...document.querySelectorAll('.chart-data li h4')].map((heading) => heading.textContent),
+            installments: PesoPath.Store.get().installments.map((installment) => installment.name) };
         })()`);
         assert(result.labelSize >= 12, `timeline label is only ${result.labelSize.toFixed(1)}px`);
-        assert.strictEqual(result.rows, result.installments, 'timeline data must include each installment');
+        assert.deepStrictEqual(result.names, result.installments, 'timeline data must include each installment');
       });
       test('layout', `${platform}: small screens retain reachable controls`, async () => {
         await navigate(platform);
@@ -359,6 +360,110 @@ async function main() {
         assert.strictEqual(today.label.trim(), today.expected, 'the shortcut must return to the current month');
       });
     }
+    test('portrait', 'bottom tabs keep equal tap targets and aligned icons', async () => {
+      const measure = `(() => {
+        const tabs = [...document.querySelectorAll('#bottomNav a')];
+        return tabs.map((tab) => {
+          const rect = tab.getBoundingClientRect(), label = tab.querySelector('span');
+          return { width: rect.width, height: rect.height, right: rect.right,
+            iconTop: tab.querySelector('svg').getBoundingClientRect().top,
+            labelLines: label.offsetHeight / parseFloat(getComputedStyle(label).lineHeight),
+            fits: label.scrollWidth <= tab.clientWidth && label.getBoundingClientRect().bottom <= rect.bottom,
+            name: tab.getAttribute('aria-label') || label.textContent, current: tab.getAttribute('aria-current') };
+        });
+      })()`;
+      const spread = (tabs, key) => Math.max(...tabs.map((t) => t[key])) - Math.min(...tabs.map((t) => t[key]));
+      for (const platform of ['ios', 'android', 'web']) {
+        await navigate(platform);
+        await route('transactions');
+        const tabs = await evaluate(measure);
+        const target = platform === 'android' ? 48 : 44;
+        assert.strictEqual(tabs.length, 5);
+        assert(tabs.every((tab) => tab.labelLines < 1.1), `${platform}: each label must fit on one line at standard text size`);
+        assert(tabs.every((tab) => tab.width >= target && tab.height >= target));
+        assert(['width', 'height', 'iconTop'].every((key) => spread(tabs, key) <= 1), `${platform}: tab sizes and icon positions must match`);
+        assert.match(tabs[1].name, /transactions/i);
+        assert.match(tabs[3].name, /installments/i);
+        assert.strictEqual(tabs[1].current, 'page');
+      }
+      await navigate('ios');
+      await route('transactions');
+      await evaluate(`document.documentElement.style.fontSize = '32px'`);
+      const enlarged = await evaluate(measure);
+      assert(enlarged.every((tab) => tab.fits && tab.right <= 320), 'enlarged labels must remain in their tap targets');
+      assert(['width', 'height', 'iconTop'].every((key) => spread(enlarged, key) <= 1), 'enlarged text must not shift tab icons');
+    });
+    test('portrait', 'debt records fit without horizontal scrolling and keep their actions', async () => {
+      await navigate('ios');
+      await evaluate(`PesoPath.Store.get().debts = [
+        { id: 'wide-debt', name: 'A'.repeat(90), type: 'credit_card', balance: 1234567890, original: 2469135780, minPayment: 34567, apr: 30, dueDay: 24 },
+        { id: 'paid-debt', name: 'Paid example', type: 'credit', balance: 0, original: 100, minPayment: 10, apr: 0, dueDay: 1 }
+      ]`);
+      await route('debts');
+      const result = await evaluate(`(() => {
+        const view = document.querySelector('#view');
+        const pay = view.querySelector('[data-action="payDebt"][data-id="wide-debt"]');
+        const row = pay.closest('li, tr');
+        const inView = [...view.querySelectorAll('button[data-id="wide-debt"]')].every((control) => control.getBoundingClientRect().right <= innerWidth && control.offsetHeight >= 44);
+        const noHorizontalScroll = [...view.querySelectorAll('.card, .card *')].every((el) => el.clientWidth === 0 || el.scrollWidth <= el.clientWidth + 1);
+        const settled = view.querySelector('[data-action="editDebt"][data-id="paid-debt"]').closest('li, tr');
+        const editButton = row.querySelector('[data-action="editDebt"]');
+        editButton.click();
+        const edit = document.querySelector('#modalTitle').textContent;
+        UI.closeModal();
+        pay.click();
+        const payment = document.querySelector('#modalTitle').textContent;
+        UI.closeModal();
+        return { text: row.textContent, inView, noHorizontalScroll, edit, payment,
+          settledPay: !!settled.querySelector('[data-action="payDebt"]'), settledText: settled.textContent };
+      })()`);
+      assert(result.noHorizontalScroll && result.inView, 'debt details and actions must fit the phone without a sideways swipe');
+      assert.match(result.text, /A{90}/);
+      for (const part of [/Balance\s*₱\s*1,234,567,890/, /Minimum\s*₱\s*34,567/, /APR\s*30%/, /Due\s*Day 24/, /Urgent · high interest/, /50% paid/]) assert.match(result.text, part);
+      assert.match(result.edit, /Edit debt/);
+      assert.match(result.payment, /pay/i);
+      assert.match(result.settledText, /Paid off/);
+      assert.strictEqual(result.settledPay, false);
+    });
+    test('portrait', 'timeline and wide chart data fit without horizontal scrolling', async () => {
+      await navigate('ios');
+      await evaluate(`(() => {
+        const s = PesoPath.Store.get();
+        const template = s.installments[0];
+        s.installments = Array.from({ length: 8 }, (_, i) => ({ ...template, id: 'wide-plan-' + i, name: 'Plan ' + i + ' ' + 'Z'.repeat(70),
+          start: '2026-08', terms: 18, principal: 43210, paidTerms: 0 }));
+      })()`);
+      await route('installments');
+      const chart = await evaluate(`(() => {
+        const d = document.querySelector('.chart-data'); d.open = true;
+        const viewport = document.documentElement.clientWidth;
+        return { text: d.textContent, terms: [...d.querySelectorAll('dt')].map((el) => el.textContent),
+          fits: d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll('*')].every((el) => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1),
+          noPageScroll: document.documentElement.scrollWidth === viewport };
+      })()`);
+      assert(chart.fits && chart.noPageScroll, 'all series must fit an expanded data disclosure on a narrow phone');
+      assert.match(chart.text, /Plan 7 Z{70}/);
+      assert(chart.terms.some((term) => term.startsWith('Plan 7 ')), 'each series value needs its own visible label');
+      const timeline = await evaluate(`(() => {
+        document.querySelector('[data-key="instTab"][data-id="timeline"]').click();
+        const d = document.querySelector('.chart-data'); d.open = true;
+        return { text: d.textContent, fits: d.scrollWidth <= d.clientWidth + 1 && [...d.querySelectorAll('*')].every((el) => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1) };
+      })()`);
+      assert(timeline.fits, 'all timeline fields must fit an expanded data disclosure on a narrow phone');
+      assert.match(timeline.text, /Starts\s*August 2026[\s\S]*Ends\s*January 2028[\s\S]*Terms paid\s*0\s*\/\s*18[\s\S]*Late terms\s*\d+/);
+      await navigate('web', 1440, 900, false);
+      await route('debts');
+      assert.strictEqual(await evaluate(`document.querySelectorAll('#view table').length`), 0, 'desktop should use the same labeled records');
+      await evaluate(`PesoPath.Store.get().settings.privacy = true`);
+      await route('reports');
+      const report = await evaluate(`(() => {
+        const data = [...document.querySelectorAll('.chart-data')]; data.forEach((d) => { d.open = true; });
+        return { tables: data.flatMap((d) => [...d.querySelectorAll('table')]).length,
+          privateValues: data.flatMap((d) => [...d.querySelectorAll('dd')].map((dd) => dd.textContent)) };
+      })()`);
+      assert.strictEqual(report.tables, 0);
+      assert(report.privateValues.length && report.privateValues.every((value) => value === 'Hidden'), 'chart records must preserve privacy');
+    });
     test('layout', 'Dashboard prioritizes the selected month without obscuring overdue payments', async () => {
       await navigate('ios');
       const result = await evaluate(`(() => {
@@ -923,8 +1028,8 @@ async function main() {
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
       await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      for (let i = 0; i < 100 && !await evaluate(`caches.has('pesopath-1.2.4').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`); i++) await wait(50);
-      assert(await evaluate(`caches.has('pesopath-1.2.4').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`), 'the new worker must activate');
+      for (let i = 0; i < 100 && !await evaluate(`caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`); i++) await wait(50);
+      assert(await evaluate(`caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`), 'the new worker must activate');
       offline = true;
       await send('Page.navigate', { url: `${base}?platform=pwa&offline=1` });
       for (let i = 0; i < 100 && !await evaluate(`location.search.includes('offline=1') && !!window.PesoPath`); i++) await wait(50);

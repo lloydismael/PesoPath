@@ -134,11 +134,19 @@ const UI = (() => {
     });
   }
 
+  function recordFacts(fields) {
+    return `<dl class="record-facts">${fields.map(([label, valueHtml]) => `<div><dt>${esc(label)}</dt><dd>${valueHtml}</dd></div>`).join('')}</dl>`;
+  }
+
+  function recordDisclosure(summary, records) {
+    return `<details class="chart-data"><summary>${esc(summary)}</summary><ul class="record-list" role="list">${records.map(([label, fields]) => `<li class="record"><h4>${esc(label)}</h4>${recordFacts(fields)}</li>`).join('')}</ul></details>`;
+  }
+
   /* ---------- Charts (pure SVG) ---------- */
-  function chartData(headers, rows) {
+  function chartData(fields, rows) {
     if (!rows.length) return '';
     const value = (n) => amountsHidden() ? 'Hidden' : Number.isFinite(n) ? n.toLocaleString('en-PH', { maximumFractionDigits: 2 }) : '—';
-    return `<details class="chart-data"><summary>View chart data</summary><div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(([label, ...values]) => `<tr><th scope="row">${esc(label)}</th>${values.map((n) => `<td>${esc(value(n))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    return recordDisclosure('View chart data', rows.map(([label, ...values]) => [label, fields.map((field, i) => [field, esc(value(values[i]))])]));
   }
 
   function scrollableChart(svg) {
@@ -153,7 +161,7 @@ const UI = (() => {
       : `<circle r="${r}" cx="${size / 2}" cy="${size / 2}" fill="none" stroke="var(--line)" stroke-width="22"/>`;
     const svg = `<svg${items.length ? ' aria-hidden="true"' : ''} width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${arcs}<text x="50%" y="48%" text-anchor="middle" font-weight="700" font-size="17" class="amt">${esc(amountsHidden() ? 'Hidden' : centerTop)}</text><text x="50%" y="60%" text-anchor="middle" font-size="11" style="fill:var(--muted)">${esc(centerBottom)}</text></svg>`;
     const legend = items.map((i) => `<div><i style="background:${i.color}"></i><span>${esc(i.label)}</span><span>${pct(i.value, total)}%</span></div>`).join('');
-    return `<div class="donut-wrap">${svg}<div class="legend">${legend || '<div class="muted">No spending yet</div>'}</div></div>${chartData(['Category', 'Amount'], items.map((i) => [i.label, i.value]))}`;
+    return `<div class="donut-wrap">${svg}<div class="legend">${legend || '<div class="muted">No spending yet</div>'}</div></div>${chartData(['Amount'], items.map((i) => [i.label, i.value]))}`;
   }
 
   function ring(p, size = 130, label = '', color) {
@@ -164,7 +172,7 @@ const UI = (() => {
   }
 
   function legendHtml(series) {
-    return `<div>${series.map((s) => `<span style="display:inline-flex;gap:6px;align-items:center;margin-right:14px;font-size:12px"><i style="width:10px;height:10px;border-radius:3px;background:${s.color};display:inline-block"></i>${esc(s.label)}</span>`).join('')}</div>`;
+    return `<div class="chart-legend">${series.map((s) => `<span><i style="background:${s.color}"></i><span>${esc(s.label)}</span></span>`).join('')}</div>`;
   }
 
   function bars(labels, series, h = 200) {
@@ -180,7 +188,7 @@ const UI = (() => {
       out += `<text x="${pad + i * gw + gw / 2}" y="${h - 4}" text-anchor="middle" font-size="11" style="fill:var(--muted)">${esc(l)}</text>`;
     });
     const svg = `<svg${labels.length ? ' aria-hidden="true"' : ''} viewBox="0 0 ${w} ${h}" width="100%">${out}</svg>`;
-    return `${legendHtml(series)}${scrollableChart(svg)}${chartData(['Period', ...series.map((s) => s.label)], labels.map((label, i) => [label, ...series.map((s) => s.values[i])]))}`;
+    return `${legendHtml(series)}${scrollableChart(svg)}${chartData(series.map((s) => s.label), labels.map((label, i) => [label, ...series.map((s) => s.values[i])]))}`;
   }
 
   function stacked(labels, series, h = 220) {
@@ -200,7 +208,7 @@ const UI = (() => {
       out += `<text x="${x + bw / 2}" y="${h - 5}" text-anchor="middle" font-size="10" style="fill:var(--muted)">${esc(l)}</text>`;
     });
     const svg = `<svg${labels.length ? ' aria-hidden="true"' : ''} viewBox="0 0 ${w} ${h}" width="100%">${out}</svg>`;
-    return `${legendHtml(series)}${scrollableChart(svg)}${chartData(['Period', ...series.map((s) => s.label)], labels.map((label, i) => [label, ...series.map((s) => s.values[i] || 0)]))}`;
+    return `${legendHtml(series)}${scrollableChart(svg)}${chartData(series.map((s) => s.label), labels.map((label, i) => [label, ...series.map((s) => s.values[i] || 0)]))}`;
   }
 
   function line(values, { h = 160, color = '#16a34a', labels = [] } = {}) {
@@ -213,7 +221,7 @@ const UI = (() => {
     const lab = labels.map(([i, t]) => `<text x="${Math.min(w - 30, Math.max(20, i * step))}" y="${h - 4}" text-anchor="middle" font-size="11" style="fill:var(--muted)">${esc(t)}</text>`).join('');
     const rows = values.map((value, i) => [(labels.find(([index]) => index === i) || [i, i === 0 ? 'Start' : i === values.length - 1 ? 'End' : `Point ${i + 1}`])[1], value]);
     const svg = `<svg aria-hidden="true" viewBox="0 0 ${w} ${h}" width="100%"><path d="${area}" fill="${color}" opacity=".12"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5"/>${lab}</svg>`;
-    return `${scrollableChart(svg)}${chartData(['Point', 'Value'], rows)}`;
+    return `${scrollableChart(svg)}${chartData(['Value'], rows)}`;
   }
 
   function download(filename, content, type = 'text/plain') {
@@ -222,5 +230,5 @@ const UI = (() => {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  return { $, esc, money, moneyText, pct, monthName, monthShort, shortDate, progress, toast, openModal, closeModal, isModalOpen, hooks, form, confirm, donut, ring, bars, stacked, line, download };
+  return { $, esc, money, moneyText, pct, monthName, monthShort, shortDate, progress, toast, openModal, closeModal, isModalOpen, hooks, form, confirm, recordFacts, recordDisclosure, donut, ring, bars, stacked, line, download };
 })();

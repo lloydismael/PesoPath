@@ -18,7 +18,7 @@
     settings: 'Settings',
     more: 'More',
   };
-  const BOTTOM = ['dashboard', 'transactions', 'debts', 'installments', 'more'];
+  const BOTTOM = { dashboard: 'Home', transactions: 'Activity', debts: 'Debts', installments: 'Plans', more: 'More' };
   const NAV_ICONS = {
     dashboard: '<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6"/>',
     transactions: '<path d="M5 4h14v16l-2.5-1.5L14 20l-2-1.5L9.5 20 7 18.5 5 20V4ZM8 8h8M8 12h8"/>',
@@ -95,9 +95,10 @@
     syncDisplaySettings();
     const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
     $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, label]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}>${navIcon(k)}${label}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
-    $('#bottomNav').innerHTML = BOTTOM.map((k) => {
-      const active = k === r || (k === 'more' && !BOTTOM.includes(r));
-      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${k === 'dashboard' ? 'Home' : ROUTES[k]}</span></a>`;
+    $('#bottomNav').innerHTML = Object.entries(BOTTOM).map(([k, label]) => {
+      const active = k === r || (k === 'more' && !Object.prototype.hasOwnProperty.call(BOTTOM, r));
+      const name = label === ROUTES[k] ? '' : ` aria-label="${label}, ${ROUTES[k]}"`;
+      return `<a class="${active ? 'active' : ''}" href="#/${k}"${name}${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${label}</span></a>`;
     }).join('');
     $('#pageTitle').textContent = ROUTES[r];
     syncMonth();

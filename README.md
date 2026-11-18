@@ -13,7 +13,9 @@ You can also open `index.html` directly in a browser, or run `npm start`. Run `n
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
 
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
-On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch themes.
+On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch themes. The bottom bar uses **Activity** for Transactions and **Plans** for Installments.
+
+Debt balances, due dates, and actions appear together on each card. Open **View timeline data** or **View chart data** to read labeled values without swiping sideways. The charts themselves can still scroll.
 
 ## Appearance
 

@@ -36,7 +36,7 @@ for (const chart of [
 
 const web = loadUI(false, false);
 assert.match(web.bars(['Jan', 'Feb'], series), /View chart data/);
-assert.match(web.line([1234, 5678, 9012]), /Point 2[\s\S]*5,678/, 'the line-chart table must include intermediate values');
+assert.match(web.line([1234, 5678, 9012]), /Point 2[\s\S]*5,678/, 'line-chart data must include intermediate values');
 
 const privateWeb = loadUI(false, true);
 assert.match(privateWeb.money(1234), /Hidden/);
