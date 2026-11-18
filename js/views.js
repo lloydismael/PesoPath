@@ -516,10 +516,16 @@ const Views = (() => {
         <label class="check"><input type="checkbox" name="rollover" ${st.rollover ? 'checked' : ''}/> Roll over unused category budget to next month</label>
         <div class="row-actions"><button class="btn primary">Save preferences</button></div>
       </form></div>
-      <div class="card"><h3 style="margin-bottom:12px">Setup, data & privacy</h3><p class="muted">All data is stored locally in your browser (localStorage). Nothing is sent to a server.</p>
+      <div class="card"><h3>Appearance</h3>
         <div class="list">
-          <div class="item"><div class="grow">Appearance<br><small>Switch between light and OLED black</small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
-          <div class="item"><div class="grow">Privacy mode<br><small>Hide summary amounts; entry fields remain visible</small></div><button class="btn sm ghost" id="settingsPrivacyBtn" type="button"></button></div>
+          <div class="item"><div class="grow">Theme<br><small>Light or OLED black</small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
+          <div class="item"><div class="grow"><label for="settingsSurfaceStyle">Surface style</label><br><small id="settingsSurfaceHint" role="status"></small></div>
+            <select id="settingsSurfaceStyle" class="appearance-select" aria-describedby="settingsSurfaceHint"><option value="auto">Auto</option><option value="glass">Glass</option><option value="solid">Solid</option></select></div>
+          <div class="item"><label class="check grow"><input id="settingsReduceMotion" type="checkbox"/> Reduce motion</label></div>
+        </div></div>
+      <div class="card"><h3>Data &amp; privacy</h3><p class="muted">Your data stays on this device.</p>
+        <div class="list">
+          <div class="item"><div class="grow">Privacy mode<br><small>Hide summary amounts, not entry fields.</small></div><button class="btn sm ghost" id="settingsPrivacyBtn" type="button"></button></div>
           <div class="item"><div class="grow">🧭 Setup guide <br><small>${gp.done}/${gp.total} steps done</small></div><button class="btn sm primary" data-action="restartGuide">${Guide.isActive() ? 'Open guide' : 'Restart guide'}</button></div>
           <div class="item"><div class="grow">Backup all data (JSON)</div><button class="btn sm" data-action="exportJson">Export</button></div>
           <div class="item"><div class="grow">Restore from backup</div><button class="btn sm" data-action="importJson">Import</button></div>

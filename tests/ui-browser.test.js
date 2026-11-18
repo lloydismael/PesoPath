@@ -514,11 +514,76 @@ async function main() {
       assert.strictEqual(after.theme, 'dark');
       assert.strictEqual(after.privacy, true);
     });
+    test('display', 'Glass and Solid change navigation without clearing a Settings draft', async () => {
+      await navigate('ios');
+      await route('settings');
+      const initial = await evaluate(`(() => {
+        const select = document.querySelector('#settingsSurfaceStyle');
+        if (!select) return null;
+        const draft = document.querySelector('#settingsForm [name="name"]');
+        draft.value = 'Unsaved draft';
+        select.focus();
+        const choose = (value) => { select.value = value; select.dispatchEvent(new Event('change')); };
+        const material = () => [...['#bottomNav', '.month-picker', '#settingsForm']].map((selector) => {
+          const style = getComputedStyle(document.querySelector(selector));
+          return [style.backdropFilter, style.backgroundColor];
+        });
+        choose('glass'); const glass = material();
+        choose('solid'); const solid = material();
+        document.querySelector('#settingsThemeBtn').click();
+        return { glass, solid, draft: draft.value, focus: document.activeElement.id,
+          background: getComputedStyle(document.body).backgroundColor, themeColor: document.querySelector('meta[name="theme-color"]').content };
+      })()`);
+      assert(initial, 'Appearance must offer a surface style control');
+      assert(initial.glass.slice(0, 2).every(([blur, color], i) => blur.includes('blur(') && color !== initial.solid[i][1]));
+      assert(initial.solid.slice(0, 2).every(([blur]) => blur === 'none'));
+      const content = await evaluate(`getComputedStyle(document.querySelector('#settingsForm').closest('.card')).backgroundColor`);
+      assert.match(content, /^rgb\(/, 'the preferences card must remain opaque');
+      assert.deepStrictEqual(initial.glass[2], initial.solid[2], 'Glass must not change the form');
+      assert.strictEqual(initial.draft, 'Unsaved draft');
+      assert.strictEqual(initial.focus, 'settingsSurfaceStyle');
+      assert.strictEqual(initial.background, 'rgb(0, 0, 0)');
+      assert.strictEqual(initial.themeColor, '#000000');
+      await send('Page.reload');
+      for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value === 'solid'`); i++) await wait(40);
+      assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle')?.value`), 'solid');
+    });
+    test('display', 'appearance falls back live without discarding the Glass preference', async () => {
+      await navigate('web');
+      await route('settings');
+      const chooseGlass = `(() => {
+        const select = document.querySelector('#settingsSurfaceStyle');
+        if (!select) return false;
+        select.value = 'glass'; select.dispatchEvent(new Event('change')); return true;
+      })()`;
+      assert(await evaluate(chooseGlass), 'Appearance must offer Glass');
+      const surface = () => evaluate(`document.documentElement.dataset.surface`);
+      const apply = async (features) => { await send('Emulation.setEmulatedMedia', { features }); await wait(75); };
+      try {
+        const initial = await surface();
+        await apply([{ name: 'prefers-reduced-transparency', value: 'reduce' }]);
+        const reduced = await surface();
+        assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
+        await apply([]);
+        assert.deepStrictEqual([initial, reduced, await surface()], ['glass', 'solid', 'glass']);
+        await apply([{ name: 'forced-colors', value: 'active' }]);
+        assert.strictEqual(await surface(), 'solid');
+        await apply([]);
+        await evaluate(`(() => {
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...args) => args.join(' ').includes('backdrop-filter') ? false : supports(...args);
+        })()`);
+        await evaluate(chooseGlass);
+        assert.strictEqual(await surface(), 'solid');
+        assert.match(await evaluate(`document.querySelector('#settingsSurfaceHint').textContent`), /solid/i);
+        assert.strictEqual(await evaluate(`document.querySelector('#settingsSurfaceStyle').value`), 'glass');
+      } finally { await apply([]); }
+    });
     test('display', 'synthetic backup and restore still round-trip the original data', async () => {
       await navigate('web');
       await route('settings');
       const result = await evaluate(`(async () => {
-        const s = PesoPath.Store.get(); s.settings.privacy = true; s.accounts[0].opening = 12345.67; PesoPath.Store.save();
+        const s = PesoPath.Store.get(); s.settings.privacy = true; s.settings.theme = 'dark'; s.accounts[0].opening = 12345.67; PesoPath.Store.save();
         const expected = JSON.stringify(s);
         let exported;
         const createURL = URL.createObjectURL, anchorClick = HTMLAnchorElement.prototype.click;
@@ -537,10 +602,24 @@ async function main() {
         document.querySelector('[data-action="importJson"]').click();
         HTMLInputElement.prototype.click = inputClick;
         await new Promise((resolve) => setTimeout(resolve, 150));
-        return { restored: JSON.stringify(PesoPath.Store.get()) === expected, containsAmount: JSON.parse(json).accounts[0].opening === 12345.67 };
+        const restored = JSON.stringify(PesoPath.Store.get()) === expected;
+        const legacy = JSON.parse(json); delete legacy.settings.surfaceStyle; delete legacy.settings.reduceMotion;
+        const click = HTMLInputElement.prototype.click;
+        HTMLInputElement.prototype.click = function () {
+          if (this.type !== 'file') return click.call(this);
+          const data = new DataTransfer(); data.items.add(new File([JSON.stringify(legacy)], 'legacy-backup.json', { type: 'application/json' }));
+          this.files = data.files; this.dispatchEvent(new Event('change'));
+        };
+        document.querySelector('[data-action="importJson"]').click();
+        HTMLInputElement.prototype.click = click;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const { theme, privacy, surfaceStyle, reduceMotion } = PesoPath.Store.get().settings;
+        return { restored, containsAmount: JSON.parse(json).accounts[0].opening === 12345.67,
+          legacy: { theme, privacy, surfaceStyle, reduceMotion, opening: PesoPath.Store.get().accounts[0].opening } };
       })()`);
       assert(result.restored, 'backup must restore the original data');
       assert(result.containsAmount, 'privacy mode must not corrupt exported data');
+      assert.deepStrictEqual(result.legacy, { theme: 'dark', privacy: true, surfaceStyle: 'auto', reduceMotion: false, opening: 12345.67 });
     });
     test('charts', 'privacy hides the simulator payment summary', async () => {
       await navigate('web');
@@ -656,8 +735,8 @@ async function main() {
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
       await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      for (let i = 0; i < 100 && !await evaluate(`caches.has('pesopath-1.2.3').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`); i++) await wait(50);
-      assert(await evaluate(`caches.has('pesopath-1.2.3').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`), 'the new worker must activate');
+      for (let i = 0; i < 100 && !await evaluate(`caches.has('pesopath-1.2.4').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`); i++) await wait(50);
+      assert(await evaluate(`caches.has('pesopath-1.2.4').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`), 'the new worker must activate');
       offline = true;
       await send('Page.navigate', { url: `${base}?platform=pwa&offline=1` });
       for (let i = 0; i < 100 && !await evaluate(`location.search.includes('offline=1') && !!window.PesoPath`); i++) await wait(50);

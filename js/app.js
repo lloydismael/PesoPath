@@ -19,13 +19,20 @@
     more: ['☰', 'More', ''],
   };
   const BOTTOM = ['dashboard', 'transactions', 'debts', 'installments', 'more'];
-  const IOS_ICONS = {
+  const NAV_ICONS = {
     dashboard: '<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6"/>',
     transactions: '<path d="M5 4h14v16l-2.5-1.5L14 20l-2-1.5L9.5 20 7 18.5 5 20V4ZM8 8h8M8 12h8"/>',
     debts: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
     installments: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h3M8 17h3"/>',
     more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+    budget: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    goals: '<path d="M12 20 4.5 12.5a4.2 4.2 0 0 1 6-6L12 8l1.5-1.5a4.2 4.2 0 0 1 6 6Z"/>',
+    bills: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 7 2 2 4-5"/>',
+    reports: '<path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/>',
+    accounts: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-6v4h6M7 9h3"/>',
+    settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--surface-icon-bg, var(--card))"/><circle cx="15" cy="17" r="2.5" fill="var(--surface-icon-bg, var(--card))"/>',
   };
+  const navIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${NAV_ICONS[name]}</svg>`;
   const EYE_ICON = '<path d="M2 12c2-4 5.5-7 10-7s8 3 10 7c-2 4-5.5 7-10 7s-8-3-10-7Z"/><circle cx="12" cy="12" r="3"/>';
   const DISPLAY_ICONS = {
     show: EYE_ICON,
@@ -37,10 +44,23 @@
   const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString('en-PH', { month: 'long' }));
   const route = () => { const r = location.hash.replace('#/', ''); return ROUTES[r] ? r : 'dashboard'; };
 
+  const reducedTransparency = matchMedia('(prefers-reduced-transparency: reduce)');
+  const forcedColors = matchMedia('(forced-colors: active)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const supportsBlur = () => window.CSS && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
+
   /* ---------- Render ---------- */
   function syncDisplaySettings() {
-    const { theme, privacy } = S().settings;
-    document.documentElement.dataset.theme = theme;
+    const { theme, privacy, surfaceStyle, reduceMotion } = S().settings;
+    const root = document.documentElement;
+    const fallback = surfaceStyle !== 'solid' && (reducedTransparency.matches || forcedColors.matches || !supportsBlur());
+    root.dataset.theme = theme;
+    root.dataset.surface = surfaceStyle === 'solid' || fallback ? 'solid' : 'glass';
+    root.dataset.reduceMotion = String(reduceMotion || reducedMotion.matches);
+    const surface = $('#settingsSurfaceStyle'), motion = $('#settingsReduceMotion'), hint = $('#settingsSurfaceHint');
+    if (surface) surface.value = surfaceStyle;
+    if (motion) motion.checked = reduceMotion;
+    if (hint) hint.textContent = fallback ? 'Using Solid on this device.' : 'Applies to navigation and controls.';
     document.body.classList.toggle('privacy', !!privacy);
     $('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#f4f7f5';
     [['privacyBtn', privacy ? '👁 Show' : '🙈 Privacy'], ['iosPrivacyBtn', privacy ? 'Show' : 'Hide'], ['settingsPrivacyBtn', privacy ? 'Show' : 'Hide']].forEach(([id, text]) => {
@@ -67,14 +87,12 @@
   }
   function render() {
     const r = route(), s = S();
-    const ios = document.documentElement.classList.contains('ios-app');
     syncDisplaySettings();
     const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
-    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, [i, l]]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}><span>${i}</span>${l}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
+    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, [, label]]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}>${navIcon(k)}${label}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
     $('#bottomNav').innerHTML = BOTTOM.map((k) => {
       const active = k === r || (k === 'more' && !BOTTOM.includes(r));
-      const icon = ios ? `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IOS_ICONS[k]}</svg>` : `<span>${ROUTES[k][0]}</span>`;
-      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${icon}${k === 'dashboard' ? 'Home' : ROUTES[k][1]}</a>`;
+      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${navIcon(k)}<span>${k === 'dashboard' ? 'Home' : ROUTES[k][1]}</span></a>`;
     }).join('');
     $('#pageTitle').textContent = ROUTES[r][1];
     $('#pageSub').textContent = ROUTES[r][2];
@@ -453,6 +471,12 @@
   function bindSettings() {
     $('#settingsPrivacyBtn').onclick = togglePrivacy;
     $('#settingsThemeBtn').onclick = toggleTheme;
+    $('#settingsSurfaceStyle').onchange = (event) => {
+      S().settings.surfaceStyle = event.target.value; Store.save(); syncDisplaySettings();
+    };
+    $('#settingsReduceMotion').onchange = (event) => {
+      S().settings.reduceMotion = event.target.checked; Store.save(); syncDisplaySettings();
+    };
     $('#settingsForm').onsubmit = (e) => {
       e.preventDefault(); const f = e.target.elements, st = S().settings;
       st.name = f.name.value.trim(); st.currency = f.currency.value.trim() || '₱';
@@ -495,6 +519,10 @@
   const toggleTheme = () => { S().settings.theme = S().settings.theme === 'dark' ? 'light' : 'dark'; Store.save(); syncDisplaySettings(); };
   $('#privacyBtn').onclick = $('#iosPrivacyBtn').onclick = togglePrivacy;
   $('#themeBtn').onclick = $('#iosThemeBtn').onclick = toggleTheme;
+  [reducedTransparency, forcedColors, reducedMotion].forEach((query) => {
+    if (query.addEventListener) query.addEventListener('change', syncDisplaySettings);
+    else if (query.addListener) query.addListener(syncDisplaySettings);
+  });
   window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
 
   /* ---------- PIN lock ---------- */

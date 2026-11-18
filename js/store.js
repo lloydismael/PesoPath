@@ -37,7 +37,7 @@ const Store = (() => {
   ];
   const defaultSettings = () => ({
     name: '', currency: '₱', paydays: [15, 30], monthlyIncome: 0, strategy: 'avalanche', customOrder: [],
-    extra: 0, starterEF: 20000, theme: 'light', privacy: false, rollover: false, pin: '',
+    extra: 0, starterEF: 20000, theme: 'light', surfaceStyle: 'auto', reduceMotion: false, privacy: false, rollover: false, pin: '',
   });
 
   /** Brand-new, empty workspace (used on first run and "Start fresh") */
@@ -153,6 +153,8 @@ const Store = (() => {
     if (!s.installments) s.installments = [];
     if (!s.categories.some((c) => c.name === 'Installments')) s.categories.push({ id: uid(), name: 'Installments', icon: '📦', color: '#f43f5e', group: 'savings' });
     s.settings = { ...defaultSettings(), ...s.settings };
+    if (!['auto', 'glass', 'solid'].includes(s.settings.surfaceStyle)) s.settings.surfaceStyle = 'auto';
+    s.settings.reduceMotion = s.settings.reduceMotion === true;
     if (!s.settings.onboard) {
       // existing users with data skip the guide; empty workspaces get it
       const empty = !s.accounts.length && !s.transactions.length;
