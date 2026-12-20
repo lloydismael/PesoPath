@@ -1,6 +1,6 @@
 /* PesoPath — data store (localStorage) */
 const Store = (() => {
-  const KEY = 'pesopath:v1';
+  let workspace;
   let state = null;
 
   const uid = () => Math.random().toString(36).slice(2, 10);
@@ -163,19 +163,39 @@ const Store = (() => {
   }
 
   let firstRun = false;
-  function load() {
-    try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { state = null; }
-    if (!state || state.version !== 1) { state = emptyState({ welcome: true }); firstRun = true; }
-    migrate(state); save();
+  function load(source = workspace) {
+    if (!source) throw new Error('Sign in before opening a workspace');
+    workspace = source;
+    state = migrate(workspace.load());
+    firstRun = !!state.settings.onboard.welcome;
     return state;
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
-  /** reset('demo') loads demo data; reset('empty') starts a fresh guided setup */
-  function reset(mode) {
-    state = mode === 'demo' ? seed() : emptyState({ active: true, panel: true });
-    save();
+  function save() {
+    try { workspace.save(state); }
+    catch (error) {
+      load();
+      if (typeof UI !== 'undefined') UI.toast('Not saved. Check available device storage.');
+      throw error;
+    }
   }
-  function replace(newState) { state = migrate(newState); save(); }
+  function reset(mode) {
+    const next = mode === 'demo' ? seed() : emptyState({ active: true, panel: true, demo: state.settings.onboard.demo });
+    Object.assign(next.settings, Workspace.deviceSettings(state));
+    replace(next);
+  }
+  function leaveDemo() { workspace.leaveDemo(); load(); }
+  function replace(newState) {
+    const next = migrate(newState);
+    workspace.save(next);
+    state = next;
+  }
+  function backup() { return Workspace.payload(state); }
+  function restore(data) {
+    const next = migrate(Workspace.validate({ installments: [], ...Workspace.payload(data) }));
+    if (next.settings.onboard.demo !== state.settings.onboard.demo || next.reviews?.length) throw new Error('Incompatible backup');
+    Object.assign(next.settings, Workspace.deviceSettings(state));
+    replace(next);
+  }
 
   /* ---------- Selectors ---------- */
   const get = () => state;
@@ -283,7 +303,7 @@ const Store = (() => {
   }
 
   return {
-    load, save, reset, replace, get, uid, todayISO, monthKey, shiftMonth, dateIn, isFirstRun: () => firstRun,
+    load, save, reset, replace, backup, restore, leaveDemo, migrate, emptyState, get, uid, todayISO, monthKey, shiftMonth, dateIn, isFirstRun: () => firstRun,
     cat, catByName, acct, accountBalance, totalAssets, liquid, totalDebt, installmentBalance, installmentMonthly, netWorth,
     txInMonth, monthTotals, expectedIncome, spendByCategory, budgetFor, avgMonthlyExpense,
     upsert, remove, payDebt, payInstallment, contributeGoal, payBill,

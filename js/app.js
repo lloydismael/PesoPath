@@ -1,7 +1,6 @@
 /* PesoPath — app shell: routing, actions, forms */
-(() => {
+function startPesoPath() {
   const { $, esc, form, toast, confirm, openModal, closeModal } = UI;
-  Store.load();
   const S = () => Store.get();
   const ui = { ym: Store.monthKey(Store.todayISO()) };
 
@@ -168,7 +167,9 @@
     openProfile: () => profileForm(),
     guideStart: (id) => Guide.start(id),
     restartGuide: () => (Guide.isActive() ? Guide.openPanel() : Guide.restart()),
-    startOwn: () => confirm('Remove the demo data and start your own guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Start my setup'),
+    signOut: () => Accounts.logout(),
+    syncNow: () => Accounts.sync(),
+    startOwn: () => confirm('Discard demo changes and return to your own records?', () => { Store.leaveDemo(); location.hash = '#/dashboard'; render(); if (S().settings.onboard.welcome) Guide.welcome(); }, 'Leave demo'),
 
     addTx: () => txForm(null),
     editTx: (id) => txForm(S().transactions.find((t) => t.id === id)),
@@ -240,10 +241,25 @@
       <label class="field">Account<select id="impAcc">${accOpts().map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></label><input type="file" id="impFile" accept=".csv,text/csv"/><div class="row-actions"><button class="btn primary" id="impGo">Import</button></div></div>`, (b) => {
       $('#impGo', b).onclick = () => { const f = $('#impFile', b).files[0]; if (!f) return toast('Choose a file'); const acc = $('#impAcc', b).value; f.text().then((txt) => { const n = importCsv(txt, acc); closeModal(); refresh(`Imported ${n} transaction(s)`); }); };
     }); },
-    exportJson: () => UI.download(`pesopath-backup-${Store.todayISO()}.json`, JSON.stringify(S(), null, 2), 'application/json'),
-    importJson: () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json'; inp.onchange = () => inp.files[0].text().then((t) => { try { const d = JSON.parse(t); if (!d.settings || !d.transactions) throw 0; Store.replace(d); refresh('Backup restored'); } catch (e) { toast('Invalid backup file'); } }); inp.click(); },
-    resetDemo: () => confirm('Replace everything with demo data?', () => { Store.reset('demo'); location.hash = '#/dashboard'; refresh('Demo data loaded'); }),
-    resetEmpty: () => confirm('Delete ALL data and start a fresh guided setup?', () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Clear & start setup'),
+    exportJson: () => UI.download(`pesopath-backup-${Store.todayISO()}.json`, JSON.stringify(Store.backup(), null, 2), 'application/json'),
+    importJson: () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
+      inp.onchange = async () => {
+        if (!inp.files.length) return;
+        let backup;
+        try { backup = Workspace.validate({ installments: [], ...JSON.parse(await inp.files[0].text()) }); }
+        catch { return toast('Invalid backup file'); }
+        const demo = S().settings.onboard.demo;
+        if (!!backup.settings.onboard?.demo !== demo) return toast('Switch to the matching demo or personal workspace first.');
+        confirm(demo ? 'Replace the demo records on this device?' : `Replace records for ${Accounts.email}? This will sync to your other devices.`, () => {
+          try { Store.restore(backup); refresh('Backup restored'); }
+          catch { toast('Restore failed. Check the backup and available storage.'); }
+        }, 'Restore backup');
+      };
+      inp.click();
+    },
+    resetDemo: () => confirm('Load fresh demo data? Your own records stay separate.', () => { Store.reset('demo'); location.hash = '#/dashboard'; refresh('Demo data loaded'); }),
+    resetEmpty: () => confirm(S().settings.onboard.demo ? 'Clear only the demo records on this device?' : `Clear all records for ${Accounts.email}? This will sync to your other devices.`, () => { Store.reset('empty'); location.hash = '#/dashboard'; render(); Guide.start('profile'); }, 'Clear & start setup'),
     setPin: () => form({ title: 'PIN lock', fields: [{ name: 'pin', label: 'New 4–6 digit PIN (leave blank to remove)', type: 'password' }], onSubmit: (v) => { if (v.pin && !/^\d{4,6}$/.test(v.pin)) { toast('PIN must be 4–6 digits'); return false; } S().settings.pin = v.pin || ''; Store.save(); refresh(v.pin ? 'PIN set' : 'PIN removed'); } }),
   };
 
@@ -522,4 +538,6 @@
   const boot = () => { if (S().settings.onboard.welcome) Guide.welcome(); };
   if (S().settings.pin) lock(boot); else boot();
   window.PesoPath = { Store, DebtEngine, Installments, Guide, render };
-})();
+  UI.hooks.close.push(() => setTimeout(Accounts.refresh, 0));
+  Accounts.refresh();
+}

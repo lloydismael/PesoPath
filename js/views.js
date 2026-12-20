@@ -516,7 +516,11 @@ const Views = (() => {
         <label class="check"><input type="checkbox" name="rollover" ${st.rollover ? 'checked' : ''}/> Roll over unused category budget to next month</label>
         <div class="row-actions"><button class="btn primary">Save preferences</button></div>
       </form></div>
-      <div class="card"><h3 style="margin-bottom:12px">Setup, data & privacy</h3><p class="muted">All data is stored locally in your browser (localStorage). Nothing is sent to a server.</p>
+      <div class="card"><h3 style="margin-bottom:12px">Setup, data & privacy</h3>
+        <p style="overflow-wrap:anywhere">Signed in as <b>${esc(Accounts.email)}</b></p>
+        <p class="muted">Records sync automatically. PIN, privacy mode, appearance and demo data stay on this device. Signing out keeps a local copy for this account.</p>
+        <p role="status" id="syncStatus">${esc(Accounts.status)}</p>
+        <div class="row-actions"><button class="btn sm" data-action="syncNow">Sync now</button><button class="btn sm ghost" data-action="signOut">Sign out</button></div>
         <div class="list">
           <div class="item"><div class="grow">Appearance<br><small>Switch between light and OLED black</small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
           <div class="item"><div class="grow">Privacy mode<br><small>Hide summary amounts; entry fields remain visible</small></div><button class="btn sm ghost" id="settingsPrivacyBtn" type="button"></button></div>

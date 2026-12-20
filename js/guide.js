@@ -288,7 +288,7 @@ const Guide = (() => {
         <button class="rec" data-w="own"><span class="e">🚀</span><div><b>Set up my own money <span class="badge ok">Recommended</span></b><small>A step-by-step guide shows you exactly what to click. About 5–8 minutes.</small></div></button>
         <button data-w="demo"><span class="e">👀</span><div><b>Explore with demo data first</b><small>See how everything works with sample numbers. Start your own setup anytime.</small></div></button>
       </div>
-      <p class="muted" style="text-align:center;margin-top:12px;font-size:12px">🔒 Your data stays in this browser. Nothing is uploaded.</p>`, (b) => {
+      <p class="muted" style="text-align:center;margin-top:12px;font-size:12px">Your records sync automatically when online. Demo data stays on this device.</p>`, (b) => {
       b.querySelector('[data-w="own"]').onclick = () => { ob().welcome = false; save(); UI.closeModal(); start('profile'); };
       b.querySelector('[data-w="demo"]').onclick = () => { Store.reset('demo'); UI.closeModal(); location.hash = '#/dashboard'; ctx.render(); UI.toast('Demo data loaded — tap “Start my own setup” anytime'); };
     }, { noClose: true, noFocus: true });

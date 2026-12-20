@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node scripts/serve.js",
     "serve": "node scripts/serve.js",
-    "test": "node tests/debt.test.js && node tests/installments.test.js && node tests/ios-charts.test.js && node tests/service-worker.test.js && node --test tests/serve.test.js",
+    "test": "node tests/debt.test.js && node tests/installments.test.js && node tests/ios-charts.test.js && node tests/service-worker.test.js && node --test tests/serve.test.js tests/workspace.test.js tests/merge.test.js tests/native-auth.test.js",
+    "postinstall": "node scripts/copy-sdk.js",
     "test:ui": "node tests/ui-browser.test.js",
     "web:copy": "node scripts/copy-web.js",
     "android:sync": "npm run web:copy && cap sync android",
@@ -14,6 +15,11 @@
     "android:open": "npm run android:sync && cap open android",
     "ios:sync": "npm run web:copy && cap sync ios",
     "ios:open": "npm run ios:sync && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "6.0.3",
+    "@capacitor/browser": "6.0.6",
+    "@supabase/supabase-js": "2.120.1"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.3",

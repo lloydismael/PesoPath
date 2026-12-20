@@ -1,0 +1,192 @@
+#accountGate:not([hidden]) {
+  --page: #edf2ef; --paper: #fff; --ink: #14231b; --soft: #53645b;
+  --tint: #edf7f0; --accent: #087b39; --on-accent: #fff; --line: #cfded5;
+  --field-line: #819489; --focus: #2068b6;
+  display: grid;
+  grid-template-columns: minmax(0, 404px);
+  place-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(18px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  color-scheme: light;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+#accountGate[data-theme="dark"] {
+  --page: #080e0b; --paper: #101412; --ink: #f1f7f3; --soft: #b2c3b8;
+  --tint: #1a3022; --accent: #70e39c; --on-accent: #0b1d12; --line: #36433b;
+  --field-line: #738a7d; --focus: #91c7ff;
+  color-scheme: dark;
+}
+#accountGate .account-card {
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: 0 8px 25px #1938260a;
+}
+#accountGate button {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+#accountGate button:enabled:hover { text-decoration: underline; }
+#accountGate :disabled { opacity: .65; cursor: wait; }
+#accountGate button:focus-visible, #accountGate input:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+#accountGate .account-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 224px;
+  padding: 26px 25px 0;
+  background: #063e2d;
+  color: #fff;
+  overflow: hidden;
+}
+#accountGate .account-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -.7px;
+}
+#accountGate .account-brand b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #20b960, #148940);
+  font-size: 22px;
+}
+#accountGate .account-theme {
+  --focus: #fff;
+  min-height: 40px;
+  margin-top: -3px;
+  padding: 6px 12px;
+  border: 1px solid #94c3af;
+  border-radius: 22px;
+  background: #063e2d;
+  font-size: 13px;
+}
+#accountGate .account-banner svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: 168px;
+}
+#accountGate .account-short { min-height: 118px; }
+#accountGate .account-short svg { height: 100%; }
+
+#accountGate .account-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 25px;
+  text-align: center;
+}
+#accountGate .account-short + .account-content { padding-top: 30px; }
+#accountGate h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: -.95px; line-height: 1.2; outline: none; }
+#accountGate p { margin: 0; color: var(--soft); }
+#accountGate .account-notice:not(:empty) {
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 14px;
+  margin: 15px 0 3px;
+  text-align: left;
+  white-space: pre-line;
+}
+#accountGate .account-note { margin-top: auto; padding-top: 19px; font-size: 12px; }
+#accountGate .account-links { margin-top: 17px; color: var(--soft); }
+#accountGate .account-link { color: var(--accent); min-height: 32px; font-size: 14px; }
+#accountGate .account-button, #accountGate input {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#accountGate .account-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#accountGate form .account-primary, #accountGate .account-notice + .account-primary { margin-top: 19px; }
+#accountGate form > .account-link { display: block; margin: 4px 0 0 auto; }
+#accountGate form > .account-link + .account-primary { margin-top: 8px; }
+#accountGate form > label {
+  display: block;
+  text-align: left;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#accountGate input {
+  margin-top: 5px;
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--field-line);
+  font: inherit;
+  font-size: 16px;
+}
+#accountGate .account-social { margin-top: 11px; }
+#accountGate .account-duo, #accountGate .account-rule { display: flex; align-items: center; gap: 10px; }
+#accountGate .account-duo button { flex: 1; margin: 0; }
+#accountGate .account-rule { font-size: 12px; color: var(--soft); margin: 16px 0; }
+#accountGate .account-rule::before, #accountGate .account-rule::after {
+  content: ''; flex: 1; height: 1px; background: var(--line);
+}
+#accountGate .account-facebook, #accountGate .account-google {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  font: bold 20px Arial, sans-serif;
+}
+#accountGate .account-facebook { background: #176dea; color: #fff; border-radius: 50%; overflow: hidden; }
+#accountGate .account-google {
+  background: conic-gradient(from -43deg, #ea4335 0 26%, #4285f4 26% 50%, #219653 50% 78%, #e4aa00 78% 88%, #ea4335 88%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+#accountGate .account-compare { margin: 20px 0 5px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; }
+#accountGate .account-compare div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; text-align: left; }
+#accountGate .account-compare div + div { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+#accountGate dt { color: var(--soft); }
+#accountGate dd { margin: 0; font-size: 15px; font-weight: 600; white-space: pre-line; }
+
+@media (max-width: 610px), (max-height: 600px) {
+  #accountGate .account-card { min-height: 0; }
+  #accountGate .account-content { padding: 22px; }
+  #accountGate .account-banner { padding: 22px 16px 0; }
+  #accountGate .account-banner:not(.account-short) { min-height: 205px; }
+  #accountGate h1 { font-size: 23px; }
+}
+@media (max-width: 350px) {
+  #accountGate .account-content { padding-inline: 16px; }
+  #accountGate .account-duo { flex-direction: column; }
+  #accountGate .account-duo button { flex: auto; }
+}

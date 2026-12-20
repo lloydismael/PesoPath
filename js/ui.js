@@ -31,7 +31,7 @@ const UI = (() => {
   function openModal(title, html, onMount, opts = {}) {
     const backdrop = $('#modal'), dialog = $('.modal', backdrop);
     if (backdrop.hidden) {
-      const background = [...document.body.children].filter((el) => el !== backdrop && el.id !== 'toast').map((el) => [el, el.inert, el.getAttribute('aria-hidden')]);
+      const background = [...backdrop.parentElement.children].filter((el) => el !== backdrop && el.id !== 'toast').map((el) => [el, el.inert, el.getAttribute('aria-hidden')]);
       modalState = { x: window.scrollX, y: window.scrollY, focus: document.activeElement, background };
       document.body.style.setProperty('--modal-scroll-top', `-${modalState.y}px`);
       document.body.style.setProperty('--modal-scroll-left', `-${modalState.x}px`);

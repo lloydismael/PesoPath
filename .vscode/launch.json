@@ -2,6 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "PesoPath (Local preview)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://127.0.0.1:5183/",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "Start PesoPath preview"
+    },
+    {
       "name": "PesoPath (Edge)",
       "type": "msedge",
       "request": "launch",

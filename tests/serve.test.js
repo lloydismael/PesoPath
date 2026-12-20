@@ -7,6 +7,25 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
+test('account preview uses loopback and simulated accounts without publishing test files', { timeout: 10000 }, async (t) => {
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve.js'), '--preview'], {
+    env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(() => server.kill());
+  let output = '';
+  for await (const chunk of server.stdout) {
+    output += chunk;
+    if (output.includes('server ready')) break;
+  }
+  const base = output.match(/server ready at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+  assert.ok(base, output);
+  const config = await (await fetch(base + '/js/config.js?v=1')).text();
+  assert.match(config, /https:\/\/peso-test\.invalid/);
+  assert.match(config, /window\.fetch/);
+  assert.equal((await fetch(base + '/tests/account-fixture.js')).status, 404);
+  assert.doesNotMatch(await (await fetch(base + '/sw.js')).text(), /caches\.open/);
+});
+
 test('preview serves the app but not local archives', { timeout: 10000 }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pesopath-serve-'));
   let preview;

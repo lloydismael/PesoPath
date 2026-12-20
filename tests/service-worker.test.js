@@ -15,9 +15,9 @@ async function main() {
       location: { origin: 'https://example.test' },
     },
     caches: {
-      keys: async () => ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5', 'another-app-cache'],
+      keys: async () => ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5', 'pesopath-1.3.0', 'another-app-cache'],
       delete: async (key) => { deleted.push(key); },
-      open: async (key) => { assert.strictEqual(key, 'pesopath-1.2.5'); return current; },
+      open: async (key) => { assert.strictEqual(key, 'pesopath-1.3.0'); return current; },
       match: async () => 'unrelated stale response',
     },
     fetch: async () => { throw new Error('offline'); },
@@ -28,7 +28,7 @@ async function main() {
   let completed;
   handlers.activate({ waitUntil: (promise) => { completed = promise; } });
   await completed;
-  assert.deepStrictEqual(deleted, ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4'], 'activation must preserve other applications\' caches');
+  assert.deepStrictEqual(deleted, ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5'], 'activation must preserve other applications\' caches');
 
   const fetchRequest = async (request) => {
     let response;
@@ -41,12 +41,15 @@ async function main() {
     assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'navigate', url }), undefined, 'mobile packages must bypass the service worker');
   }
 
+  for (const url of ['https://example.test/?code=test', 'https://example.test/?error=cancelled', 'https://project.supabase.co/rest/v1/peso_workspaces']) {
+    assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'navigate', url }), undefined, 'auth callbacks and cloud data must bypass the cache');
+  }
   const html = fs.readFileSync('index.html', 'utf8');
   const assets = [...html.matchAll(/(?:src|href)="((?:css|js)\/[^\"]+)"/g)].map((match) => match[1]);
   const shell = vm.runInContext('SHELL', context);
   assert(assets.length > 0, 'application assets must be present');
   for (const asset of assets) {
-    assert.match(asset, /\?v=1\.2\.5$/, `${asset} must bypass the previous version's cache`);
+    assert.match(asset, /\?v=1\.3\.0$/, `${asset} must bypass the previous version's cache`);
     assert(shell.includes(`./${asset}`), `${asset} must be precached for offline use`);
   }
   console.log('Service worker cache test passed');

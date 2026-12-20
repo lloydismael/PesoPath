@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|debt|display|calendar|charts|layout|pwa|downloads]
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [account|modal|debt|display|calendar|charts|layout|pwa|downloads]
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -23,7 +23,7 @@ async function main() {
   if (!executable) throw new Error('Chrome or Edge not found. Set CHROME_PATH to its executable.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pesopath-ui-test-'));
   const portFile = path.join(profile, 'DevToolsActivePort');
-  let serveLegacy = false, offline = false, downloadResponse = 'available';
+  let serveLegacy = false, offline = false, downloadResponse = 'available', configured = true;
   const downloadRequests = [];
   const legacyWorker = `
     const CACHE = 'pesopath-legacy-fixture';
@@ -44,6 +44,12 @@ async function main() {
       res.end('synthetic download');
       return;
     }
+    if (pathname === '/js/config.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+      const settings = configured ? { url: 'https://peso-test.invalid', publishableKey: 'sb_publishable_fixture' } : { url: '', publishableKey: '' };
+      res.end(fs.readFileSync(path.join(root, 'js', 'config.js'), 'utf8') + `\nObject.assign(PesoConfig, ${JSON.stringify(settings)});`);
+      return;
+    }
     const file = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
     fs.readFile(file, (error, data) => {
@@ -62,9 +68,13 @@ async function main() {
     for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await wait(100);
     if (!fs.existsSync(portFile)) throw new Error('Browser did not start the DevTools protocol.');
     const port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
-    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(10000) })).json();
     socket = new WebSocket(pages[0].webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('DevTools connection timed out')), 10000);
+      socket.onopen = () => { clearTimeout(timeout); resolve(); };
+      socket.onerror = socket.onclose = () => { clearTimeout(timeout); reject(new Error('DevTools connection failed')); };
+    });
     let nextId = 0;
     const pending = new Map();
     const exceptions = [];
@@ -75,13 +85,30 @@ async function main() {
         return;
       }
       const call = pending.get(message.id);
+      if (!call) return;
+      clearTimeout(call.timeout);
       pending.delete(message.id);
       if (message.error) call.reject(new Error(message.error.message)); else call.resolve(message.result);
     };
+    socket.onerror = socket.onclose = event => {
+      const reason = event.type === 'close' ? `${event.code}: ${event.reason}` : 'socket error';
+      for (const call of pending.values()) {
+        clearTimeout(call.timeout);
+        call.reject(new Error(`DevTools disconnected during ${call.method} (${reason})`));
+      }
+      pending.clear();
+      if (socket.readyState === WebSocket.OPEN) socket.close();
+    };
     send = (method, params = {}) => new Promise((resolve, reject) => {
+      if (socket.readyState !== WebSocket.OPEN) return reject(new Error('DevTools disconnected'));
       const id = ++nextId;
-      pending.set(id, { resolve, reject });
-      socket.send(JSON.stringify({ id, method, params }));
+      const timeout = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`DevTools timed out during ${method}`));
+      }, 15000);
+      pending.set(id, { method, resolve, reject, timeout });
+      try { socket.send(JSON.stringify({ id, method, params })); }
+      catch (error) { clearTimeout(timeout); pending.delete(id); reject(error); }
     });
     const evaluate = async (expression) => {
       const response = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -103,6 +130,7 @@ async function main() {
       if (platform !== 'pwa' && 'serviceWorker' in navigator) Object.defineProperty(navigator, 'serviceWorker', { value: { register: () => Promise.resolve() } });
     })()` });
 
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: fs.readFileSync(path.join(__dirname, 'account-fixture.js'), 'utf8') });
     let navigation = 0;
     async function navigate(platform, width = 320, height = 568, mobile = true) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
@@ -112,6 +140,8 @@ async function main() {
       for (let i = 0; i < 100 && !await evaluate(`location.search.includes('${marker}') && !!window.PesoPath`); i++) await wait(50);
       await evaluate(`(() => {
         PesoPath.Store.reset('demo');
+        Object.assign(PesoPath.Store.get().settings, { theme: 'light', privacy: false });
+        PesoPath.Store.save();
         if (UI.isModalOpen()) UI.closeModal();
         PesoPath.render();
       })()`);
@@ -149,6 +179,111 @@ async function main() {
 
     const tests = [];
     const test = (group, name, run) => tests.push({ group, name, run });
+    const base = `http://127.0.0.1:${server.address().port}/?platform=account`;
+      const until = async expression => {
+        for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await wait(50); }
+        throw new Error(`Timed out: ${expression}; ${await evaluate('document.body.innerText.slice(0, 260)')}`);
+      };
+      const click = async action => {
+        const button = `document.querySelector('[data-account-action="${action}"]')`;
+        await until(`!!${button} && !${button}.disabled`);
+        await evaluate(`${button}.click()`);
+      };
+      const fill = () => evaluate(`(() => {
+        if (document.querySelector('#accountEmail')) document.querySelector('#accountEmail').value = 'member@example.test';
+        if (document.querySelector('#accountPassword')) document.querySelector('#accountPassword').value = 'test-only';
+      })()`);
+      await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+    test('account', 'switching from a scrolled signup form brings the login heading into view', async () => {
+      await send('Page.navigate', { url: base });
+      await click('signup');
+      await evaluate(`document.querySelector('[data-account-action="login"]').focus()`);
+      assert(await evaluate('scrollY > 0'));
+      await key('Enter');
+      await until(`document.querySelector('#accountTitle')?.textContent === 'Welcome back'`);
+      assert(await evaluate(`document.activeElement.id === 'accountTitle' && document.activeElement.getBoundingClientRect().top >= 0`), 'login heading is offscreen');
+      await key('Tab');
+      assert.strictEqual(await evaluate('document.activeElement.id'), 'accountEmail');
+      await key('Tab');
+      assert.strictEqual(await evaluate('document.activeElement.id'), 'accountPassword');
+      await key('Tab');
+      assert.strictEqual(await evaluate('document.activeElement.dataset.accountAction'), 'reset');
+    });
+    test('account', 'configuration gate, email confirmation, recovery, migration, sync and logout', async () => {
+      configured = false;
+      await send('Page.navigate', { url: base });
+      try { await until(`document.body.innerText.includes('Account setup required') && !window.PesoPath`); }
+      finally { configured = true; }
+      await evaluate(`(() => { const old = Store.emptyState({active:false, finished:true}); old.accounts.push({name:'Cash', id:'cash', opening:15, type:'wallet'}); localStorage.setItem('pesopath:v1', JSON.stringify(old)); })()`);
+      await send('Page.navigate', { url: base + '&configured=1' });
+      await until(`!!document.querySelector('[data-account-action="facebook"]')`);
+      assert(await evaluate(`!window.PesoPath && document.documentElement.scrollWidth <= 320 && !!document.querySelector('[data-account-action="google"]')`));
+      await click('signup'); await fill(); await click('submit-signup');
+      await until(`!!document.querySelector('[data-account-action="submit-login"]')`);
+      await click('reset'); await fill(); await click('submit-reset');
+      await until(`!!document.querySelector('[data-account-action="submit-login"]')`);
+      await send('Page.navigate', { url: base + '&code=fixture&recovery=1' });
+      await until(`!!document.querySelector('#accountPassword')`);
+      await fill(); await click('submit-update');
+      await until(`document.body.innerText.includes('Sync this device')`);
+      assert(await evaluate(`!window.PesoPath && !sessionStorage.getItem('fixture-row') && document.body.innerText.includes('member@example.test')`));
+      await click('sync');
+      await until(`!!window.PesoPath && JSON.parse(sessionStorage.getItem('fixture-row'))?.payload.accounts[0].name === 'Cash'`);
+      await route('settings');
+      await evaluate(`document.querySelector('[data-action="signOut"]').click()`);
+      await until(`!window.PesoPath && !!document.querySelector('[data-account-action="google"]')`);
+    });
+    test('account', 'email login, offline reload, automatic reconnect, duplicate review and undo', async () => {
+      await send('Page.navigate', { url: base + '&login=1' });
+      await until(`location.search.includes('login=1') && !!document.querySelector('[data-account-action="login"]')`);
+      const theme = await evaluate(`accountGate.dataset.theme`);
+      await evaluate(`document.querySelector('.account-theme').click()`);
+      assert.notEqual(await evaluate(`accountGate.dataset.theme`), theme);
+      await click('login'); await fill();
+      await evaluate(`accountPassword.value = 'incorrect'`);
+      await click('submit-login');
+      await until(`!window.PesoPath && accountMessage.textContent.includes('Could not log in')`);
+      await fill(); await click('submit-login');
+      await until(`!!window.PesoPath && Accounts.status === 'Synced'`);
+      await send('Page.navigate', { url: base + '&offline=1' });
+      await until(`!navigator.onLine && !!window.PesoPath && Accounts.status.includes('Offline')`);
+      assert(await evaluate(`Store.get().accounts[0].name === 'Cash' && !JSON.stringify(localStorage).includes('access_token')`));
+      await evaluate(`(() => {
+        const row = JSON.parse(sessionStorage.getItem('fixture-row'));
+        const payment = { id:'local', amount:25, accountId:'cash', type:'expense', date:'2026-12-01', note:'Lunch' };
+        Store.get().transactions.push(payment); Store.save();
+        row.payload.transactions.push({ ...payment, id:'cloud' }); row.revision++;
+        sessionStorage.setItem('fixture-row', JSON.stringify(row));
+        Object.defineProperty(navigator, 'onLine', {value:true}); dispatchEvent(new Event('online'));
+      })()`);
+      await until(`financeApp.hidden && document.querySelector('#accountTitle')?.textContent.includes('duplicate')`);
+      await click('remote'); await until(`accountTitle.textContent === 'Review complete'`);
+      await click('undo'); await click('local'); await click('continue');
+      await until(`!financeApp.hidden && JSON.parse(sessionStorage.getItem('fixture-row')).payload.transactions.length === 2`);
+      assert(await evaluate(`!Store.get().reviews.length`));
+      await evaluate(`Accounts.logout(); void 0`);
+      await until(`!window.PesoPath && !!document.querySelector('[data-account-action="login"]')`);
+    });
+    test('account', 'native social provider PKCE and cancellation, then sign in to a separate workspace', async () => {
+      await send('Page.navigate', { url: base + '&native=1&other=1' });
+      await until(`typeof window.fixtureCallback === 'function'`);
+      for (const provider of ['google', 'facebook']) {
+        await click(provider);
+        await until(`window.fixtureProvider?.searchParams.get('provider') === '${provider}'`);
+        assert(await evaluate(`fixtureProvider.searchParams.get('redirect_to') === 'ph.pesopath.app://auth/callback' && !!fixtureProvider.searchParams.get('code_challenge')`));
+        if (provider === 'google') {
+          await evaluate(`fixtureCallback({ url: 'ph.pesopath.app://auth/callback?error=access_denied' })`);
+          assert(await evaluate(`!window.PesoPath && accountMessage.textContent.includes('cancelled')`));
+        }
+      }
+      await evaluate(`fixtureCallback({ url: 'ph.pesopath.app://auth/callback?code=fixture' })`);
+      await until(`!!window.PesoPath && Accounts.status === 'Synced'`);
+      assert(await evaluate(`Accounts.email === 'other@example.test' && !Store.get().accounts.length && !Store.get().transactions.length`));
+      await evaluate(`fixtureCallback({ url: 'ph.pesopath.app://auth/callback?error=late' })`);
+      assert(await evaluate(`!financeApp.hidden`), 'a late provider event must not replace a signed-in screen');
+      await evaluate(`Accounts.logout(); void 0`);
+      await until(`!window.PesoPath && !!document.querySelector('[data-account-action="login"]')`);
+    });
     for (const platform of ['ios', 'android', 'web']) {
       test('modal', `${platform}: form scroll stays inside the dialog and restores the page`, async () => {
         const originalY = await openTransaction(platform);
@@ -437,6 +572,7 @@ async function main() {
       assert(welcome.focus, 'welcome must not reopen the keyboard');
       await evaluate(`document.querySelector('[data-w="demo"]').click()`);
       assert(!await evaluate(`UI.isModalOpen()`), 'welcome choice must close the dialog');
+      await evaluate(`PesoPath.Store.get().settings.pin = ''; PesoPath.Store.save()`);
     });
     test('modal', 'guide overlays do not obscure an open dialog and return on close', async () => {
       await navigate('ios');
@@ -660,7 +796,11 @@ async function main() {
         document.querySelector('[data-action="importJson"]').click();
         HTMLInputElement.prototype.click = inputClick;
         await new Promise((resolve) => setTimeout(resolve, 150));
-        return { restored: JSON.stringify(PesoPath.Store.get()) === expected, containsAmount: JSON.parse(json).accounts[0].opening === 12345.67 };
+        const prompt = document.querySelector('#modal [data-yes]');
+        if (!prompt || Store.get().accounts[0].opening !== 1) throw Error('Restore must require confirmation');
+        prompt.click();
+        if (['pin', 'privacy', 'theme'].some(key => key in JSON.parse(json).settings)) throw Error('Device preferences included in backup');
+        return { restored: PesoMerge.equal(PesoPath.Store.get(), JSON.parse(expected)), containsAmount: JSON.parse(json).accounts[0].opening === 12345.67 };
       })()`);
       assert(result.restored, 'backup must restore the original data');
       assert(result.containsAmount, 'privacy mode must not corrupt exported data');
@@ -779,7 +919,7 @@ async function main() {
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
       await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      const upgraded = `caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
+      const upgraded = `caches.has('pesopath-1.3.0').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
       for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
       assert(await evaluate(upgraded), 'the new worker must activate');
       offline = true;
@@ -794,7 +934,11 @@ async function main() {
     let failures = 0;
     for (const { group, name, run } of tests.filter((item) => !selected || item.group === selected)) {
       try { await run(); console.log(`PASS ${name}`); }
-      catch (error) { failures++; console.error(`FAIL ${name}: ${error.message}`); }
+      catch (error) {
+        failures++;
+        console.error(`FAIL ${name}: ${error.message}`);
+        if (socket.readyState !== WebSocket.OPEN || error.message.startsWith('DevTools timed out')) throw error;
+      }
     }
     assert.deepStrictEqual(exceptions, [], 'unexpected uncaught browser exceptions');
     if (failures) throw new Error(`${failures} UI browser test(s) failed`);
@@ -802,9 +946,18 @@ async function main() {
   } finally {
     if (send && socket && socket.readyState === WebSocket.OPEN) await send('Browser.close').catch(() => {});
     if (socket) socket.close();
-    if (browser.exitCode === null && browser.signalCode === null) await new Promise((resolve) => browser.once('exit', resolve));
-    await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(profile, { recursive: true, force: true });
+    const exited = new Promise(resolve => {
+      if (browser.exitCode !== null || browser.signalCode !== null) resolve(true);
+      else browser.once('exit', () => resolve(true));
+    });
+    const waitForExit = () => Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3000).unref())]);
+    if (!await waitForExit()) browser.kill('SIGKILL');
+    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+    if (!await waitForExit()) {
+      browser.unref();
+      throw new Error(`Browser ${browser.pid} did not exit; profile left at ${profile}`);
+    }
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
