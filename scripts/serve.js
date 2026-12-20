@@ -3,7 +3,15 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const port = Number(process.env.PORT) || 52731;
+const preview = process.argv.includes('--preview');
+const port = Number(process.env.PORT ?? (preview ? 5183 : 5173));
+const host = preview ? '127.0.0.1' : undefined;
+const previewConfig = preview && [
+  fs.readFileSync(path.join(root, 'js', 'config.js'), 'utf8'),
+  "Object.assign(PesoConfig, { url: 'https://peso-test.invalid', publishableKey: 'sb_publishable_fixture' });",
+  fs.readFileSync(path.join(root, 'tests', 'account-fixture.js'), 'utf8'),
+  fs.readFileSync(path.join(root, 'scripts', 'preview.js'), 'utf8'),
+].join('\n');
 const WEB_FILES = new Set(['index.html', 'manifest.json', 'sw.js', 'sample-bank-statement.csv']);
 const WEB_DIRS = new Set(['css', 'js', 'icons', 'downloads']);
 
@@ -39,6 +47,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Keep the simulated backend out of normal builds and the offline cache.
+  if (preview && (urlPath === '/js/config.js' || urlPath === '/sw.js')) {
+    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
+    res.end(urlPath === '/sw.js' ? '' : previewConfig);
+    return;
+  }
+
   fs.stat(filePath, (err, stat) => {
     if (err || !stat.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -54,11 +69,27 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('error', (err) => {
-  console.log(`PesoPath-ERROR: ${err.message}`);
+  if (!preview && err.code === 'EADDRINUSE') {
+    // Another PesoPath server already owns the port (e.g. a previous F5 run).
+    // Stay alive so VS Code keeps the background task running and the launch proceeds.
+    console.log(`PesoPath server already listening on port ${port}`);
+    console.log(`PesoPath server ready at http://localhost:${port}`);
+    const keepAlive = setInterval(() => {
+      http
+        .get(`http://localhost:${port}/`, (res) => res.resume())
+        .on('error', () => {
+          clearInterval(keepAlive);
+          process.exit(0);
+        });
+    }, 5000);
+    return;
+  }
+  console.log(`${preview ? 'scripts/serve.js: ' : ''}PesoPath-ERROR: ${err.message}`);
   process.exit(1);
 });
 
-server.listen(port, () => {
-  console.log(`PesoPath server starting on port ${port}`);
-  console.log(`PesoPath server ready at http://localhost:${port}`);
+server.listen(port, host, () => {
+  const boundPort = server.address().port;
+  console.log(`PesoPath server starting on port ${boundPort}`);
+  console.log(`PesoPath server ready at http://${host || 'localhost'}:${boundPort}`);
 });

@@ -4,6 +4,7 @@
 # Android/iOS build artifacts
 dist/
 node_modules/
+/js/supabase.js
 PesoPath-debug.apk
 android/app/build/
 android/.gradle/

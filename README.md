@@ -1,30 +1,44 @@
 # 🌿 PesoPath v1.2: Budget Tracker, Debt-Freedom Planner & Installment Tracker
 
-PesoPath is built with plain HTML, CSS and JavaScript. There is no build step and nothing to install. All data is saved in your browser's **localStorage**.
-
-> **Live app:** <https://lloydismael.github.io/PesoPath/> — hosted free on GitHub Pages, so it installs as a PWA on your phone.
+PesoPath is a plain HTML, CSS and JavaScript app for web, Android and iOS. Sign up or log in with Google, Facebook or email and password. Supabase Auth identifies the account; PostgreSQL keeps its financial records in sync. Azure Static Web Apps still hosts the web client.
 
 ## ▶️ Run it in VS Code
-1. In VS Code, choose **File → Open Folder…** and select the `Peso Path` checkout.
-2. Run `npm start` and open <http://localhost:52731>, or use F5 as described below. No npm install is needed for the web preview.
+1. Open the checkout and run `npm ci` with Node 22+. This copies the Supabase browser SDK into the app for offline use.
+2. Configure accounts below. Without a project, the app shows **Account setup required** and leaves existing records untouched.
+3. Run `npm start` and open <http://localhost:5173/>. Use localhost or HTTPS, not a `file:` URL.
 
-You can also open `index.html` directly in a browser. Run `npm test` for the unit tests. `npm run test:ui` runs the browser UI checks with isolated demo data; it needs Node 22+ and Chrome or Edge (set `CHROME_PATH` if the browser is elsewhere).
+`npm test` runs the local regression tests. `npm run test:ui` needs Chrome or Edge (set `CHROME_PATH` if needed). Use `npm run test:ui -- account` for just the account flows. Tests use synthetic data and simulated Supabase responses; no project or provider credentials are needed.
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
 
-Page navigation uses a short fade and lift on the incoming content. The header and navigation do not animate, and switching pages is instant when your device’s Reduce Motion setting is on.
+### Configure accounts before publishing
+1. In the intended Supabase project, run [schema.sql](supabase/schema.sql) **once** in the SQL editor. It creates one revisioned snapshot per user. Row-level security restricts access to the owner; concurrent updates use the revision to detect and merge changes.
+2. In **Authentication**, enable email/password, Google and Facebook. Register the callback URL shown by Supabase (normally `https://<project-ref>.supabase.co/auth/v1/callback`) with Google and Meta. Enter provider credentials in Supabase only. Configure email delivery for confirmation and password resets.
+3. Set the Supabase **Site URL** to the production HTTPS app URL. Allow the exact return URLs below in **Redirect URLs**. Replace the example host with the deployed host. If the app opens at another path, allow that path too.
 
+   | Client | Sign-in and confirmation | Password reset |
+   |---|---|---|
+   | Web | `https://app.example.com/` | `https://app.example.com/?recovery=1` |
+   | Local development | `http://localhost:5173/` | `http://localhost:5173/?recovery=1` |
+   | Android and iOS | `ph.pesopath.app://auth/callback` | `ph.pesopath.app://auth/callback?recovery=1` |
+
+4. Set `url` (HTTPS project origin, no trailing slash) and `publishableKey` (`sb_publishable_…`) in [config.js](js/config.js). These values ship in all clients. **Never put provider secrets, database credentials or service-role keys in the app.** Run `node js/config.js` to check the format. The Azure workflow blocks an unconfigured release; it does not provision or test the live project.
+5. Rebuild native apps after configuration. Test each provider, email confirmation and **Forgot password?** on web and both native platforms. Open email links in the same browser profile or native installation that requested them: the PKCE verifier stays there. Test offline edits and reconnection on two devices with the same test account, then confirm a different account opens separate records.
+
+### Using the tracker
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
 On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance.
 Form dialogs scroll vertically only. Fields fill the available width on phones, and paired fields share the row evenly on wider screens.
 
 ### Press F5 to run & debug
-`.vscode/launch.json` is pre-configured, so you can just:
+**Without Supabase:** select **PesoPath (Local preview)** in Run and Debug and press **F5**. This starts a loopback-only server at <http://127.0.0.1:5183/>. Use only test data. Google and Facebook simulate the same account as **Log in** with `member@example.test` / `test-only`. No real emails are sent or cloud records created. The simulated cloud lasts for the tab session; local records can persist. To stop the server, terminate **Start PesoPath preview** in the Terminal menu.
+
+**With Supabase configured:**
 
 1. Open the **Run and Debug** view (`Ctrl+Shift+D`) — or press **F5** directly.
-2. Pick **PesoPath (Integrated Browser)** to stay in VS Code, or choose **PesoPath (Edge)** or **PesoPath (Chrome)**.
+2. Pick **PesoPath (Edge)** or **PesoPath (Chrome)** from the dropdown.
 3. Press **F5** (or the ▶ button).
 
-F5 runs **Start PesoPath** and opens <http://localhost:52731> with JavaScript debugging. **Shift+F5** stops debugging. To stop the server, use **Tasks: Terminate Task → Start PesoPath**. If `npm start` is already running on this port, stop it before using F5. A busy port now reports `EADDRINUSE` instead of opening another app.
+That starts a local server on <http://localhost:5173> and opens the app in the debug browser, so breakpoints in `js/*.js` work. Stop with **Shift+F5**. To run the server alone, use **Terminal → Run Task → Start PesoPath** or `npm run serve`.
 
 ### Where things live
 - `android/` and `ios/` are separate native projects that both use the web app in this checkout. Leave them in place.
@@ -40,7 +54,7 @@ Two routes: a **native app** (real `.apk` / iOS build) or a **PWA** (fast, no st
 ### Option A — Native Android APK
 The app is wrapped with [Capacitor](https://capacitorjs.com), so it runs in a native shell: own launcher icon, splash screen, no browser UI.
 
-If you have the local test build, find [`PesoPath-calendar-debug.apk`](artifacts/Installers/Android/PesoPath-calendar-debug.apk) in the installer folder, copy it to your phone, and tap it. You'll need to allow *Install unknown apps* for that source. It uses the same local debug signing certificate as the earlier `PesoPath-debug.apk`; an update to a differently signed installation will be rejected.
+Build a fresh APK after configuring accounts. Older packages lack the native sign-in plugins. Copy the new APK to your phone and tap it. You'll need to allow *Install unknown apps* for that source. Android rejects an update signed with a different certificate.
 
 Rebuild it yourself:
 ```bash
@@ -71,7 +85,7 @@ The Xcode project is already generated in [`ios/`](ios) (bundle id `ph.pesopath.
 - A device install must be **code-signed** with an Apple ID (free signing = the app expires every 7 days, max 3 apps; paid Apple Developer = 1 year).
 - Dark mode uses an OLED-black background on iOS, Android, and web. **Settings** provides appearance and privacy controls on every platform; iPhone also has them in its header. Privacy hides summary and chart amounts, not editable fields, exported data, or the underlying local storage.
 
-The local [`PesoPath-calendar-unsigned.ipa`](artifacts/Installers/iOS/PesoPath-calendar-unsigned.ipa), if available, repackages updated web assets into the earlier unsigned native build; it is not a fresh Xcode build. Re-run the iOS workflow for later native project changes. Keep the same Apple ID and bundle ID when updating, and export a backup first; the sideloading tool can still change the signing identity or App ID.
+Use a fresh Xcode or workflow build. Replacing web assets in an older IPA will not install the sign-in plugins or register the callback scheme. Keep the same Apple ID and bundle ID when updating, and export a backup first; the sideloading tool can still change the signing identity or App ID.
 
 Pick whichever matches your situation:
 
@@ -90,7 +104,7 @@ The `.ipa` is not signed, so Windows Explorer / Apple Configurator cannot instal
 0. **Prerequisites:** [Sideloadly](https://sideloadly.io) plus *iTunes* and *iCloud* installed from <https://apple.com/itunes> and <https://support.apple.com/106240> (not the Microsoft Store versions — Sideloadly needs Apple's USB drivers / `AppleMobileDeviceService`).
 1. **Apple account:** enter your credentials directly in Sideloadly when prompted; do not share them in chat. According to Sideloadly, app-specific passwords work only with a paid Apple Developer account and anisette disabled.
 2. Connect the iPhone by USB → tap **Trust This Computer** → enter the passcode. Sideloadly should list the device with its iOS version.
-3. Drag `PesoPath-calendar-unsigned.ipa` into the **IPA** box (or use the IPA downloaded from your own workflow).
+3. Drag `PesoPath-unsigned.ipa` from your workflow into the **IPA** box.
 4. Type your Apple ID into the **Apple ID** field, then **Start**. Sideloadly generates a signing certificate, signs, and installs (1–3 min).
 5. **Trust the developer** on the phone: *Settings → General → VPN & Device Management → <your Apple ID> → Trust*.
 6. **iOS 16+ only:** enable *Settings → Privacy & Security → Developer Mode → On*, then restart the iPhone and confirm.
@@ -116,7 +130,7 @@ npm run ios:open          # opens ios/App/App.xcworkspace in Xcode
 ```
 In Xcode: select the **App** target → *Signing & Capabilities* → choose your Team (add your Apple ID under *Xcode → Settings → Accounts* if it's not listed) → pick your iPhone as the destination → **Run** (⌘R).
 
-Requirements on that Mac: Xcode 15+, CocoaPods (`brew install cocoapods`), Node 20+.
+Requirements on that Mac: Xcode 15+, CocoaPods (`brew install cocoapods`), Node 22+.
 
 CLI equivalent (device must be trusted + connected):
 ```bash
@@ -132,10 +146,8 @@ Use the PWA route below — Safari → *Share* → *Add to Home Screen*. Same co
 
 ---
 
-### Option C — PWA (works on both, no build)
-Installable web app: own icon, full-screen, offline. Phones only offer *Install* over **`https://`** (or `localhost`) — `http://192.168.x.x:52731` browses fine but won't install.
-
-**Host it (free):** run `npm run web:copy` and upload only the generated `dist/` folder to <https://app.netlify.com/drop>, or push the tracked source to GitHub and enable *Settings → Pages → Deploy from branch → main / (root)*. Temporarily: `npm run serve` + `npx cloudflared tunnel --url http://localhost:52731`.
+### Option C — PWA (Android and iOS)
+Use HTTPS (or localhost for development). After configuring accounts and running `npm ci`, run `npm run web:copy` and publish only `dist/` to the registered host, or use the Azure workflow below. Publishing the repository root directly omits the generated SDK. The first sign-in and app-shell download require a connection.
 
 - **Android (Chrome/Edge):** open the HTTPS link → **⋮** → **Install app**
 - **iPhone (Safari only):** open the link → **Share** (□↑) → **Add to Home Screen**
@@ -176,11 +188,15 @@ After creating the Azure resource, find its deployment token in the Static Web A
 
 Export a JSON backup before switching to the Azure origin or replacing an installation. Web, PWA, and native app storage are separate; Android also rejects an update signed with a different key, potentially requiring an uninstall and loss of local app data.
 
-### ⚠️ Data lives on each device
-Everything is stored in `localStorage`, which is per-install/per-origin. The APK, the phone's PWA and the desktop copy do **not** share data — move it with **Settings → Backup (JSON)** and restore on the other device.
+### Accounts, migration and offline use
+- **Upgrading from local-only storage:** sign in on the original installation or web origin. Check the account and record counts before choosing **Sync my records**. Enter the existing device PIN if prompted. Choose **Use another account** instead if the records aren't yours. The unassigned copy is removed only after the account copy is saved locally.
+- **Merging:** PesoPath combines device and cloud records, flagging possible duplicates and conflicting edits. Review each choice, use **Undo last decision** if needed, then select **Continue** to save.
+- **Offline:** after the first successful sign-in, stay signed in to work offline. Changes are saved locally and retried on reconnect. Check **Settings → Sync now** and wait for **Synced** before clearing storage or switching devices. Clearing site data or uninstalling can lose unsynced changes.
+- **Privacy:** signing out ends access in the app but retains that account's local copy. Financial records in `localStorage` and exported JSON are not encrypted by the app. Use a trusted device. The PIN, privacy mode, appearance and demo records do not sync. Session data is stored separately in IndexedDB and excluded from backups.
+- **Backups:** export JSON before moving to another origin or installation. Restoring a personal backup **replaces** the current records rather than merging them. Both restore and **Clear all** sync to other devices on the same account. Demo changes stay separate.
 
 ## 🧭 Guided first-time setup (new in v1.2)
-On first launch, a **welcome screen** asks: *Set up my own money* (recommended) or *Explore with demo data*. **Settings → Clear all** starts the same guided setup again.
+After signing in with an empty workspace, a **welcome screen** asks: *Set up my own money* (recommended) or *Explore with demo data*. **Settings → Clear all** starts guided setup again.
 
 **The steps, most important first:**
 | # | Step | Priority | Can skip? |
@@ -216,7 +232,15 @@ On first launch, a **welcome screen** asks: *Set up my own money* (recommended) 
 Dashboard · Transactions · Budget (category / 50-30-20 / envelope / paycheck) · Debts (Avalanche, Snowball, simulator, priority roadmap) · Installments (term-by-term bars, timeline, 12-month forecast) · Goals · Bills calendar · Reports · Privacy mode, dark mode, PIN lock, JSON/CSV backup.
 
 ## 📁 Structure
-```
+```text
+js/config.js        # Public Supabase settings and deployment preflight
+js/account-view.js  # Login, registration, password recovery, import and review screens
+js/accounts.js      # Authentication, session lifecycle and sync scheduling
+js/session-vault.js # IndexedDB adapter for Supabase session storage
+js/native-auth.js   # Capacitor browser and app URL callbacks
+js/workspace.js     # Account-scoped storage, legacy import and pending changes
+js/merge.js         # Three-way reconciliation and duplicate decisions
+supabase/schema.sql # Workspace table, ownership policy and revision trigger
 js/guide.js         # Setup guide: steps, priorities, spotlight, field highlights, auto-advance
 js/store.js         # Data, demo seed, first-run detection, onboarding state, migration
 js/installments.js  # Installment engine

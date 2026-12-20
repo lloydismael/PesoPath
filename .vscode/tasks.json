@@ -2,6 +2,24 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			"label": "Start PesoPath preview",
+			"type": "process",
+			"command": "node",
+			"args": ["scripts/serve.js", "--preview"],
+			"options": { "env": { "PORT": "5183" } },
+			"isBackground": true,
+			"problemMatcher": {
+				"owner": "pesopath-preview",
+				"pattern": { "regexp": "^(.+): (PesoPath-ERROR: .+)$", "file": 1, "message": 2, "kind": "file" },
+				"background": {
+					"activeOnStart": true,
+					"beginsPattern": "PesoPath server starting",
+					"endsPattern": "PesoPath server ready"
+				}
+			},
+			"presentation": { "reveal": "silent", "panel": "dedicated", "clear": true }
+		},
+		{
 			"label": "Start PesoPath",
 			"type": "shell",
 			"command": "node",

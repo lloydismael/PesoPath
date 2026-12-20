@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -7,19 +7,23 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-test('preview does not signal VS Code readiness when another app owns the port', async (t) => {
-  const otherApp = net.createServer().listen(0);
-  t.after(() => otherApp.close());
-  await once(otherApp, 'listening');
-  const { port } = otherApp.address();
-  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve.js')], {
-    env: { ...process.env, PORT: String(port) },
-    encoding: 'utf8',
-    timeout: 3000,
+test('account preview uses loopback and simulated accounts without publishing test files', { timeout: 10000 }, async (t) => {
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve.js'), '--preview'], {
+    env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
-  assert.doesNotMatch(result.stdout, /PesoPath server ready/);
-  assert.match(result.stdout, /PesoPath-ERROR: .*EADDRINUSE/);
-  assert.equal(result.status, 1);
+  t.after(() => server.kill());
+  let output = '';
+  for await (const chunk of server.stdout) {
+    output += chunk;
+    if (output.includes('server ready')) break;
+  }
+  const base = output.match(/server ready at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+  assert.ok(base, output);
+  const config = await (await fetch(base + '/js/config.js?v=1')).text();
+  assert.match(config, /https:\/\/peso-test\.invalid/);
+  assert.match(config, /window\.fetch/);
+  assert.equal((await fetch(base + '/tests/account-fixture.js')).status, 404);
+  assert.doesNotMatch(await (await fetch(base + '/sw.js')).text(), /caches\.open/);
 });
 
 test('preview serves the app but not local archives', { timeout: 10000 }, async (t) => {
