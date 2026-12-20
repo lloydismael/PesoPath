@@ -2,6 +2,11 @@ name: Deploy PesoPath to Azure Static Web Apps
 
 on:
   workflow_dispatch:
+    inputs:
+      include_mobile:
+        description: Build and publish the signed Android APK and unsigned iOS IPA
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -49,15 +54,15 @@ jobs:
           fi
       - name: Verify public Supabase configuration
         run: node js/config.js
-      - name: Verify required secrets
+      - name: Verify Android signing secrets
+        if: inputs.include_mobile
         env:
-          AZURE_STATIC_WEB_APPS_API_TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          for name in AZURE_STATIC_WEB_APPS_API_TOKEN ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing required GitHub Actions secret: $name"
               exit 1
@@ -70,6 +75,7 @@ jobs:
       - run: npm run test:ui -- pwa
 
   android:
+    if: inputs.include_mobile
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -123,11 +129,15 @@ jobs:
           retention-days: 30
 
   ios:
+    if: inputs.include_mobile
     needs: test
     uses: ./.github/workflows/ios-build.yml
 
   deploy:
-    needs: [android, ios]
+    needs: [test, android, ios]
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (!inputs.include_mobile || (needs.android.result == 'success' && needs.ios.result == 'success'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -140,10 +150,12 @@ jobs:
           node scripts/copy-web.js
           cp staticwebapp.config.json dist/staticwebapp.config.json
       - uses: actions/download-artifact@v4
+        if: inputs.include_mobile
         with:
           name: PesoPath-release-apk
           path: dist/downloads
       - uses: actions/download-artifact@v4
+        if: inputs.include_mobile
         with:
           name: PesoPath-unsigned-ipa
           path: dist/downloads
@@ -151,8 +163,12 @@ jobs:
         env:
           DEPLOYMENT_TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
         run: |
-          test -s dist/downloads/PesoPath.apk
-          test -s dist/downloads/PesoPath-unsigned.ipa
+          test -s dist/index.html
+          test -s dist/js/supabase.js
+          if [ "${{ inputs.include_mobile }}" = 'true' ]; then
+            test -s dist/downloads/PesoPath.apk
+            test -s dist/downloads/PesoPath-unsigned.ipa
+          fi
           if [ -z "$DEPLOYMENT_TOKEN" ]; then
             echo '::error::Missing required GitHub Actions secret: AZURE_STATIC_WEB_APPS_API_TOKEN'
             exit 1

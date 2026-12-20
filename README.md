@@ -169,7 +169,9 @@ To create the resource after approval, supply the intended subscription and reso
 az deployment group create --subscription '<subscription-id>' --resource-group '<resource-group>' --template-file infra\main.bicep
 ```
 
-In the GitHub repository's **Settings → Secrets and variables → Actions**, configure these repository secrets:
+Pushes to `main` matching the workflow paths deploy the tested web app only. Set the two public Supabase variables above and the Azure deployment secret under **Settings → Secrets and variables → Actions**. Web-only deployments replace the entire site, including any previously published installers.
+
+For a full release, manually run the Azure workflow on `main` with `include_mobile` checked. Only this mode requires the four Android secrets below.
 
 | Secret | Value |
 |---|---|
@@ -185,7 +187,7 @@ For example, the keystore can be sent directly to GitHub from PowerShell without
 [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\path\to\release.jks')) | gh secret set ANDROID_KEYSTORE_BASE64
 ```
 
-Configure the other secrets in GitHub without sharing their values. The workflow tests the site, builds and verifies a release APK signed with that existing key, calls the unsigned iOS build, and deploys only the staged web assets and packages. It fails rather than using a debug key or deploying missing packages. Standard GitHub-hosted runner minutes are free for public repositories; artifact storage or private-repository usage may be billed. The public APK and unsigned IPA are offered to Android and iOS browsers respectively; the IPA must be signed before sideloading. Downloads are not available offline. The existing manually triggered iOS workflow remains available for standalone IPA builds.
+Configure the other secrets in GitHub without sharing their values. Full releases test the site, build and verify a release APK signed with that existing key, call the unsigned iOS build, and deploy only the staged web assets and packages. Missing packages or signing credentials block a full release. Standard GitHub-hosted runner minutes are free for public repositories; artifact storage or private-repository usage may be billed. The public APK and unsigned IPA are offered to Android and iOS browsers respectively; the IPA must be signed before sideloading. Downloads are not available offline. The existing manually triggered iOS workflow remains available for standalone IPA builds.
 
 After creating the Azure resource, find its deployment token in the Static Web App's **Manage deployment token** page and enter it directly as the GitHub secret; do not commit or paste it into chat.
 
