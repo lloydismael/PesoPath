@@ -27,6 +27,21 @@ a { color: var(--primary); }
 .sidebar-foot { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .main { padding: 22px 28px 90px; min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .view-content.page-enter {
+    --page-enter-duration: 250ms;
+    animation: page-fade-in var(--page-enter-duration) cubic-bezier(.25, .1, .25, 1),
+      page-settle var(--page-enter-duration) cubic-bezier(.22, .61, .36, 1);
+  }
+}
+@keyframes page-fade-in {
+  from { opacity: .82; }
+  to { opacity: 1; }
+}
+@keyframes page-settle {
+  from { transform: translateY(4px); }
+  to { transform: translateY(0); }
+}
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .topbar-actions { display: flex; gap: 10px; align-items: center; }
 .mobile-download[hidden] { display: none; }
@@ -352,9 +367,9 @@ body.modal-open .guide-next, body.modal-open .spot-layer { display: none; }
   .ios-app .ios-display-controls { display: flex; grid-column: 2; grid-row: 1; gap: 4px; }
   .ios-app .ios-display-controls button { display: grid; place-items: center; padding: 0; background: var(--card); border: 1px solid var(--line); }
   .ios-app .ios-display-controls svg { width: 20px; height: 20px; }
-  .ios-app #view[data-route="dashboard"] > .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .ios-app #view[data-route="dashboard"] > .grid.g4 > :first-child,
-  .ios-app #view[data-route="dashboard"] > .grid.g4 > :last-child { grid-column: 1 / -1; }
+  .ios-app #view[data-route="dashboard"] > .view-content > .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ios-app #view[data-route="dashboard"] > .view-content > .grid.g4 > :first-child,
+  .ios-app #view[data-route="dashboard"] > .view-content > .grid.g4 > :last-child { grid-column: 1 / -1; }
   .ios-app .stat .value { overflow-wrap: anywhere; }
   .ios-app .bottom-nav {
     display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;

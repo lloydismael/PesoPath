@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|debt|display|calendar|charts|layout|pwa|downloads]
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|debt|display|calendar|charts|layout|motion|pwa|downloads]
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -9,6 +9,7 @@ const { spawn } = require('child_process');
 const root = path.resolve(__dirname, '..');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const legacyVersion = '1.2.5';
 const browserPaths = [
   process.env.CHROME_PATH,
   process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
@@ -27,7 +28,7 @@ async function main() {
   const downloadRequests = [];
   const legacyWorker = `
     const CACHE = 'pesopath-legacy-fixture';
-    self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=1.2.4', './js/ui.js?v=1.2.4'])).then(() => self.skipWaiting())));
+    self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './index.html', './css/styles.css?v=${legacyVersion}', './js/ui.js?v=${legacyVersion}'])).then(() => self.skipWaiting())));
     self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
     self.addEventListener('fetch', e => {
       if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(() => caches.match('./index.html')));
@@ -49,7 +50,7 @@ async function main() {
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404).end(); return; }
       res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-      if (serveLegacy && pathname === '/index.html') res.end(data.toString().replace(/(\.(?:css|js))\?v=[^"']+/g, '$1?v=1.2.4'));
+      if (serveLegacy && pathname === '/index.html') res.end(data.toString().replace(/(\.(?:css|js))\?v=[^"']+/g, `$1?v=${legacyVersion}`));
       else if (serveLegacy && pathname === '/js/ui.js') res.end(data.toString() + '\nwindow.__legacyUiLoaded = true;');
       else res.end(data);
     });
@@ -720,6 +721,97 @@ async function main() {
       await send('Emulation.setEmulatedMedia', { features: [] });
       assert(parseFloat(duration) <= 0.001, `animation remains active for ${duration}`);
     });
+    test('motion', 'route changes animate only the incoming content and never queue', async () => {
+      await navigate('ios', 375, 667);
+      const result = await evaluate(`(async () => {
+        const view = document.querySelector('#view');
+        const nav = document.querySelector('#bottomNav');
+        const header = document.querySelector('.topbar');
+        const count = el => el.getAnimations().length;
+        const entrance = () => view.getAnimations({ subtree: true }).filter(a =>
+          a.effect.getKeyframes().some(frame => 'transform' in frame || 'opacity' in frame));
+        const clickTab = async name => {
+          const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+          nav.querySelector('a[href="#/' + name + '"]').click();
+          await changed;
+        };
+        const initial = entrance().length;
+        window.scrollTo(0, 250);
+        const scrolled = window.scrollY;
+        const navTop = nav.getBoundingClientRect().top;
+        await clickTab('transactions');
+        const first = entrance();
+        first.forEach(animation => { animation.pause(); animation.currentTime = 0; });
+        const target = first[0] && first[0].effect.target;
+        const start = target && getComputedStyle(target);
+        const opacity = start ? Number(start.opacity) : 1;
+        const lift = start && start.transform !== 'none' ? new DOMMatrixReadOnly(start.transform).m42 : 0;
+        const available = view.dataset.route === 'transactions' && !!view.querySelector('[data-filter="q"]');
+        const top = window.scrollY;
+        await clickTab('debts');
+        const continued = view.dataset.route === 'debts' && nav.querySelector('[aria-current="page"]').hash === '#/debts';
+        const replaced = first.every(animation => animation.playState === 'idle');
+        const chrome = count(nav) + count(header);
+        const navStable = nav.getBoundingClientRect().top === navTop;
+        const playing = entrance();
+        await Promise.all(playing.map(animation => animation.finished));
+        const settled = playing.every(animation => {
+          const style = getComputedStyle(animation.effect.target);
+          return style.transform === 'none' && style.opacity === '1';
+        });
+        const back = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+        history.back();
+        await back;
+        return { initial, scrolled, top, opacity, lift, available, continued, replaced, chrome, navStable, settled,
+          back: view.dataset.route === 'transactions' && entrance().length > 0 };
+      })()`);
+      assert.strictEqual(result.initial, 0, 'initial content must render without an entrance');
+      assert(result.scrolled > 0 && result.top === 0, 'navigation must keep the scroll-to-top behavior');
+      assert(result.available, 'the destination must be usable immediately');
+      assert(result.opacity >= 0.8 && result.opacity < 1 && result.lift > 0 && result.lift <= 6,
+        `expected a shallow fade and lift, got opacity ${result.opacity} and ${result.lift}px`);
+      assert(result.continued && result.replaced && result.settled && result.back, 'rapid switches and Back must show the latest route and settle normally');
+      assert(result.chrome === 0 && result.navStable, 'the header and bottom navigation must not animate or move');
+    });
+    test('motion', 'in-page updates, guided navigation, and reduced motion skip the entrance', async () => {
+      await navigate('web');
+      const result = await evaluate(`(async () => {
+        const view = document.querySelector('#view');
+        const count = () => view.getAnimations({ subtree: true }).filter(a =>
+          a.effect.getKeyframes().some(frame => 'transform' in frame)).length;
+        const changed = () => new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+        const toTransactions = changed();
+        location.hash = '#/transactions';
+        await toTransactions;
+        const animated = count() > 0;
+        document.querySelector('#prevMonth').click();
+        const refreshed = view.dataset.route === 'transactions' && count() === 0;
+        PesoPath.Store.get().settings.onboard.done.profile = true;
+        const toAccounts = changed();
+        PesoPath.Guide.start('account');
+        await toAccounts;
+        const guided = view.dataset.route === 'accounts' && count() === 0;
+        const toDebts = changed();
+        document.querySelector('#bottomNav a[href="#/debts"]').click();
+        await toDebts;
+        const navigated = view.dataset.route === 'debts' && count() > 0;
+        return { animated, refreshed, guided, navigated };
+      })()`);
+      assert.deepStrictEqual(result, { animated: true, refreshed: true, guided: true, navigated: true });
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      try {
+        const instant = await evaluate(`(async () => {
+          const view = document.querySelector('#view');
+          const changed = new Promise(resolve => window.addEventListener('hashchange', resolve, { once: true }));
+          location.hash = '#/transactions';
+          await changed;
+          return view.dataset.route === 'transactions' && view.getAnimations({ subtree: true }).length === 0;
+        })()`);
+        assert(instant, 'reduced motion must display the new route with no entrance');
+      } finally {
+        await send('Emulation.setEmulatedMedia', { features: [] });
+      }
+    });
     test('downloads', 'Android browsers offer a dismissible APK without starting a download', async () => {
       downloadResponse = 'available'; downloadRequests.length = 0;
       await navigate('android-browser', 320, 568);
@@ -779,7 +871,7 @@ async function main() {
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
       await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      const upgraded = `caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
+      const upgraded = `caches.has('pesopath-1.2.6').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
       for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
       assert(await evaluate(upgraded), 'the new worker must activate');
       offline = true;

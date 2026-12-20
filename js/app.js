@@ -4,6 +4,8 @@
   Store.load();
   const S = () => Store.get();
   const ui = { ym: Store.monthKey(Store.todayISO()) };
+  const view = $('#view');
+  const pageMotion = window.matchMedia('(prefers-reduced-motion: no-preference)');
 
   const ROUTES = {
     dashboard: ['🏠', 'Dashboard', 'Your money at a glance'],
@@ -65,8 +67,10 @@
     $('#prevMonth').disabled = ui.ym === '1000-01';
     $('#nextMonth').disabled = ui.ym === '9999-12';
   }
-  function render() {
+  function render(allowPageMotion = false) {
     const r = route(), s = S();
+    const animate = allowPageMotion && view.dataset.route && view.dataset.route !== r
+      && pageMotion.matches && !UI.isModalOpen();
     const ios = document.documentElement.classList.contains('ios-app');
     syncDisplaySettings();
     const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
@@ -79,8 +83,13 @@
     $('#pageTitle').textContent = ROUTES[r][1];
     $('#pageSub').textContent = ROUTES[r][2];
     syncMonth();
-    $('#view').dataset.route = r;
-    $('#view').innerHTML = Views[r](ui.ym, ui);
+    const content = document.createElement('div');
+    content.className = 'view-content';
+    if (animate) content.classList.add('page-enter');
+    content.innerHTML = Views[r](ui.ym, ui);
+    view.dataset.route = r;
+    view.textContent = '';
+    view.appendChild(content);
     if (r === 'settings') { bindSettings(); syncDisplaySettings(); }
     Guide.afterRender();
   }
@@ -506,7 +515,16 @@
   const toggleTheme = () => { S().settings.theme = S().settings.theme === 'dark' ? 'light' : 'dark'; Store.save(); syncDisplaySettings(); };
   $('#privacyBtn').onclick = $('#iosPrivacyBtn').onclick = togglePrivacy;
   $('#themeBtn').onclick = $('#iosThemeBtn').onclick = toggleTheme;
-  window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
+  window.addEventListener('hashchange', () => {
+    window.scrollTo(0, 0);
+    if (view.dataset.route !== route()) render(true);
+  });
+  const clearPageMotion = () => view.firstElementChild?.classList.remove('page-enter');
+  view.addEventListener('animationend', (event) => {
+    if (event.animationName === 'page-settle' && event.target === view.firstElementChild) clearPageMotion();
+  });
+  if (pageMotion.addEventListener) pageMotion.addEventListener('change', clearPageMotion);
+  else pageMotion.addListener(clearPageMotion);
 
   /* ---------- PIN lock ---------- */
   function lock(after) {

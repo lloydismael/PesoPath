@@ -8,6 +8,9 @@
 			"args": [
 				"scripts/serve.js"
 			],
+			"options": {
+				"env": { "PORT": "52731" }
+			},
 			"isBackground": true,
 			"problemMatcher": {
 				"owner": "pesopath",

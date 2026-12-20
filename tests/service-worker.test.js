@@ -5,6 +5,8 @@ const vm = require('vm');
 async function main() {
   const handlers = {};
   const deleted = [];
+  const version = '1.2.6';
+  const cache = `pesopath-${version}`;
   const current = {
     match: async (key) => typeof key === 'string' ? (key === './index.html' ? 'current shell' : undefined) : 'current asset',
   };
@@ -15,9 +17,9 @@ async function main() {
       location: { origin: 'https://example.test' },
     },
     caches: {
-      keys: async () => ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5', 'another-app-cache'],
+      keys: async () => ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5', cache, 'another-app-cache'],
       delete: async (key) => { deleted.push(key); },
-      open: async (key) => { assert.strictEqual(key, 'pesopath-1.2.5'); return current; },
+      open: async (key) => { assert.strictEqual(key, cache); return current; },
       match: async () => 'unrelated stale response',
     },
     fetch: async () => { throw new Error('offline'); },
@@ -28,7 +30,7 @@ async function main() {
   let completed;
   handlers.activate({ waitUntil: (promise) => { completed = promise; } });
   await completed;
-  assert.deepStrictEqual(deleted, ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4'], 'activation must preserve other applications\' caches');
+  assert.deepStrictEqual(deleted, ['pesopath-1.2.0', 'pesopath-1.2.1', 'pesopath-1.2.2', 'pesopath-1.2.3', 'pesopath-1.2.4', 'pesopath-1.2.5'], 'activation must remove old PesoPath caches and preserve other applications\' caches');
 
   const fetchRequest = async (request) => {
     let response;
@@ -46,7 +48,7 @@ async function main() {
   const shell = vm.runInContext('SHELL', context);
   assert(assets.length > 0, 'application assets must be present');
   for (const asset of assets) {
-    assert.match(asset, /\?v=1\.2\.5$/, `${asset} must bypass the previous version's cache`);
+    assert(asset.endsWith(`?v=${version}`), `${asset} must bypass the previous version's cache`);
     assert(shell.includes(`./${asset}`), `${asset} must be precached for offline use`);
   }
   console.log('Service worker cache test passed');

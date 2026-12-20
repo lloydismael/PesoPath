@@ -6,10 +6,12 @@ PesoPath is built with plain HTML, CSS and JavaScript. There is no build step an
 
 ## ▶️ Run it in VS Code
 1. In VS Code, choose **File → Open Folder…** and select the `Peso Path` checkout.
-2. Run `npm start` and open <http://localhost:5173>. No npm install is needed for the web preview.
+2. Run `npm start` and open <http://localhost:52731>, or use F5 as described below. No npm install is needed for the web preview.
 
 You can also open `index.html` directly in a browser. Run `npm test` for the unit tests. `npm run test:ui` runs the browser UI checks with isolated demo data; it needs Node 22+ and Chrome or Edge (set `CHROME_PATH` if the browser is elsewhere).
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
+
+Page navigation uses a short fade and lift on the incoming content. The header and navigation do not animate, and switching pages is instant when your device’s Reduce Motion setting is on.
 
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
 On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance.
@@ -19,10 +21,10 @@ Form dialogs scroll vertically only. Fields fill the available width on phones, 
 `.vscode/launch.json` is pre-configured, so you can just:
 
 1. Open the **Run and Debug** view (`Ctrl+Shift+D`) — or press **F5** directly.
-2. Pick **PesoPath (Edge)** or **PesoPath (Chrome)** from the dropdown.
+2. Pick **PesoPath (Integrated Browser)** to stay in VS Code, or choose **PesoPath (Edge)** or **PesoPath (Chrome)**.
 3. Press **F5** (or the ▶ button).
 
-That starts a local server on <http://localhost:5173> and opens the app in the debug browser, so breakpoints in `js/*.js` work. Stop with **Shift+F5**. To run the server alone, use **Terminal → Run Task → Start PesoPath** or `npm run serve`.
+F5 runs **Start PesoPath** and opens <http://localhost:52731> with JavaScript debugging. **Shift+F5** stops debugging. To stop the server, use **Tasks: Terminate Task → Start PesoPath**. If `npm start` is already running on this port, stop it before using F5. A busy port now reports `EADDRINUSE` instead of opening another app.
 
 ### Where things live
 - `android/` and `ios/` are separate native projects that both use the web app in this checkout. Leave them in place.
@@ -131,9 +133,9 @@ Use the PWA route below — Safari → *Share* → *Add to Home Screen*. Same co
 ---
 
 ### Option C — PWA (works on both, no build)
-Installable web app: own icon, full-screen, offline. Phones only offer *Install* over **`https://`** (or `localhost`) — `http://192.168.x.x:5173` browses fine but won't install.
+Installable web app: own icon, full-screen, offline. Phones only offer *Install* over **`https://`** (or `localhost`) — `http://192.168.x.x:52731` browses fine but won't install.
 
-**Host it (free):** run `npm run web:copy` and upload only the generated `dist/` folder to <https://app.netlify.com/drop>, or push the tracked source to GitHub and enable *Settings → Pages → Deploy from branch → main / (root)*. Temporarily: `npm run serve` + `npx cloudflared tunnel --url http://localhost:5173`.
+**Host it (free):** run `npm run web:copy` and upload only the generated `dist/` folder to <https://app.netlify.com/drop>, or push the tracked source to GitHub and enable *Settings → Pages → Deploy from branch → main / (root)*. Temporarily: `npm run serve` + `npx cloudflared tunnel --url http://localhost:52731`.
 
 - **Android (Chrome/Edge):** open the HTTPS link → **⋮** → **Install app**
 - **iPhone (Safari only):** open the link → **Share** (□↑) → **Add to Home Screen**

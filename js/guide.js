@@ -200,7 +200,8 @@ const Guide = (() => {
     pending = st;
     if (st.start) { st.start(); renderChrome(); return; }
     if (st.prep) st.prep(ctx.ui);
-    if (location.hash !== '#/' + st.route) location.hash = '#/' + st.route; else ctx.render();
+    if (location.hash !== '#/' + st.route) location.hash = '#/' + st.route;
+    ctx.render(); // Keep the spotlight target still when the guide opens a page.
     setTimeout(() => waitFor(st.target, (el) => spot(el, st)), 60);
   }
 

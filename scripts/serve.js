@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const port = Number(process.env.PORT) || 5173;
+const port = Number(process.env.PORT) || 52731;
 const WEB_FILES = new Set(['index.html', 'manifest.json', 'sw.js', 'sample-bank-statement.csv']);
 const WEB_DIRS = new Set(['css', 'js', 'icons', 'downloads']);
 
@@ -54,21 +54,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') {
-    // Another PesoPath server already owns the port (e.g. a previous F5 run).
-    // Stay alive so VS Code keeps the background task running and the launch proceeds.
-    console.log(`PesoPath server already listening on port ${port}`);
-    console.log(`PesoPath server ready at http://localhost:${port}`);
-    const keepAlive = setInterval(() => {
-      http
-        .get(`http://localhost:${port}/`, (res) => res.resume())
-        .on('error', () => {
-          clearInterval(keepAlive);
-          process.exit(0);
-        });
-    }, 5000);
-    return;
-  }
   console.log(`PesoPath-ERROR: ${err.message}`);
   process.exit(1);
 });

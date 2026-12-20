@@ -2,10 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "PesoPath (Integrated Browser)",
+      "type": "editor-browser",
+      "request": "launch",
+      "url": "http://localhost:52731",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "Start PesoPath"
+    },
+    {
       "name": "PesoPath (Edge)",
       "type": "msedge",
       "request": "launch",
-      "url": "http://localhost:5173",
+      "url": "http://localhost:52731",
       "webRoot": "${workspaceFolder}",
       "preLaunchTask": "Start PesoPath"
     },
@@ -13,7 +21,7 @@
       "name": "PesoPath (Chrome)",
       "type": "chrome",
       "request": "launch",
-      "url": "http://localhost:5173",
+      "url": "http://localhost:52731",
       "webRoot": "${workspaceFolder}",
       "preLaunchTask": "Start PesoPath"
     }
