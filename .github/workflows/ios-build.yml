@@ -7,20 +7,10 @@ name: Build iOS app (unsigned IPA)
 on:
   workflow_dispatch:
   workflow_call:
-  push:
-    branches: [master]
-    paths:
-      - 'ios/**'
-      - 'js/**'
-      - 'css/**'
-      - 'icons/**'
-      - 'index.html'
-      - 'manifest.json'
-      - 'sw.js'
-      - 'capacitor.config.json'
-      - 'package.json'
-      - 'scripts/**'
-      - '.github/workflows/ios-build.yml'
+
+env:
+  PESOPATH_SUPABASE_URL: ${{ vars.PESOPATH_SUPABASE_URL }}
+  PESOPATH_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PESOPATH_SUPABASE_PUBLISHABLE_KEY }}
 
 jobs:
   build:

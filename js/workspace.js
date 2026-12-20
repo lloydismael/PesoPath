@@ -5,10 +5,13 @@ const Workspace = (() => {
   const count = s => s ? collections.reduce((n, key) => n + s[key].length, Object.keys(s.budgets).length) : 0;
   const clone = value => JSON.parse(JSON.stringify(value));
   const same = PesoMerge.equal;
-  function deviceSettings({ settings: { pin, privacy, theme } }) { return { pin, privacy, theme }; }
+  const deviceKeys = ['pin', 'privacy', 'theme', 'palette', 'accent', 'surfaceStyle', 'reduceMotion'];
+  function deviceSettings({ settings }) {
+    return Object.fromEntries(deviceKeys.map(key => [key, settings[key]]));
+  }
   function payload(state) {
     const copy = clone(state);
-    for (const key of Object.keys(deviceSettings(state))) delete copy.settings[key];
+    for (const key of deviceKeys) delete copy.settings[key];
     return copy;
   }
   function validate(state) {
@@ -26,7 +29,7 @@ const Workspace = (() => {
         ['paydays', 'customOrder'].some(k => state.settings[k] != null && !Array.isArray(state.settings[k])) ||
         (state.reviews != null && (!Array.isArray(state.reviews) || state.reviews.some(r =>
           !record(r) || typeof r.id !== 'string' || !Array.isArray(r.path) || !r.path.every(validId) ||
-          (r.path[0] === 'settings' && ['pin', 'privacy', 'theme'].includes(r.path[1])))))) throw new Error('Unsupported workspace');
+          (r.path[0] === 'settings' && deviceKeys.includes(r.path[1])))))) throw new Error('Unsupported workspace');
     return state;
   }
 
@@ -121,7 +124,18 @@ const Workspace = (() => {
       }
       throw new Error('Sync pending');
     }
-    return { key, prepare, confirm, load, save, leaveDemo, sync, cached: () => !!read(),
+    function deletionRevision() {
+      const entry = read();
+      if (!entry?.revision || entry.state.reviews?.length || !same(payload(entry.state), entry.base)) {
+        throw new Error('Sync pending');
+      }
+      return entry.revision;
+    }
+    function removeSynced(revision) {
+      if (deletionRevision() !== revision) throw new Error('Workspace changed');
+      localStorage.removeItem(key);
+    }
+    return { key, prepare, confirm, load, save, leaveDemo, sync, deletionRevision, removeSynced, cached: () => !!read(),
       stale: () => { const entry = read(); return !entry.demo && !same(presented, payload(entry.state)); } };
   }
   return { open, validate, payload, deviceSettings };

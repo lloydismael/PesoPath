@@ -32,7 +32,8 @@ test('the store cannot open before authentication; legacy import needs explicit 
   assert.throws(() => Store.load());
   const legacy = Store.emptyState({ finished: true });
   legacy.accounts.push({ id: 'a', name: 'Wallet' });
-  Object.assign(legacy.settings, { pin: '0000', privacy: true, theme: 'dark' });
+  const appearance = { palette: 'lagoon', accent: 'jade', surfaceStyle: 'solid', reduceMotion: true };
+  Object.assign(legacy.settings, { pin: '0000', privacy: true, theme: 'dark', ...appearance });
   const original = JSON.stringify(legacy);
   data.set('pesopath:v1', original);
   const cloud = backend();
@@ -45,12 +46,32 @@ test('the store cannot open before authentication; legacy import needs explicit 
   await first.sync();
   const saved = await cloud.read();
   assert.equal(saved.payload.accounts[0].name, 'Wallet');
-  for (const key of ['pin', 'privacy', 'theme']) assert(!Object.hasOwn(saved.payload.settings, key));
+  for (const key of ['pin', 'privacy', 'theme', 'palette', 'accent', 'surfaceStyle', 'reduceMotion']) assert(!Object.hasOwn(saved.payload.settings, key));
   assert.equal(first.load().settings.pin, '0000');
+  for (const [key, value] of Object.entries(appearance)) assert.equal(first.load().settings[key], value);
   const second = Workspace.open('two', backend());
   assert.equal(await second.prepare(), null);
   assert.equal(second.load().accounts.length, 0);
   assert.equal(second.load().settings.pin, '');
+});
+
+test('deletion protects pending edits even when another tab saves during the request', async () => {
+  const { Workspace } = device();
+  const a = Workspace.open('one', backend()), b = Workspace.open('two', backend());
+  await a.prepare(); await b.prepare();
+  assert.throws(() => a.deletionRevision(), /pending/);
+  await a.sync();
+  const revision = a.deletionRevision();
+  const state = a.load();
+  state.settings.monthlyIncome = 250;
+  a.save(state);
+  assert.throws(() => a.removeSynced(revision), /pending/);
+  assert.equal(a.load().settings.monthlyIncome, 250);
+  await a.sync();
+  assert.throws(() => a.removeSynced(revision), /changed/);
+  a.removeSynced(a.deletionRevision());
+  assert(!a.cached());
+  assert(b.cached());
 });
 
 test('offline edits survive reload, demo stays separate and writes during upload are retried', async () => {

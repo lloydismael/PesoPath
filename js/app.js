@@ -30,30 +30,66 @@ function startPesoPath() {
   };
   const displayIcon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${DISPLAY_ICONS[name]}</svg>`;
   const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString('en-PH', { month: 'long' }));
-  const route = () => { const r = location.hash.replace('#/', ''); return ROUTES[r] ? r : 'dashboard'; };
+  const route = () => { const r = location.hash.replace('#/', ''); return Object.prototype.hasOwnProperty.call(ROUTES, r) ? r : 'dashboard'; };
+
+  const reducedTransparency = matchMedia('(prefers-reduced-transparency: reduce)');
+  const forcedColors = matchMedia('(forced-colors: active)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const supportsBlur = () => window.CSS && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'));
 
   /* ---------- Render ---------- */
+  function syncDisplayButton(id, text, title, pressed, icon, lessMotion) {
+    const button = $('#' + id);
+    if (!button) return;
+    const before = button.getAttribute('aria-pressed');
+    const next = String(pressed);
+    if (before === next) return;
+    button.innerHTML = displayIcon(icon);
+    if (text) button.append(` ${text}`);
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.setAttribute('aria-pressed', next);
+    if (before !== null && !lessMotion) button.firstElementChild.classList.add('display-pop');
+  }
   function syncDisplaySettings() {
-    const { theme, privacy } = S().settings;
-    document.documentElement.dataset.theme = theme;
+    const { theme, palette, accent, privacy, surfaceStyle, reduceMotion } = S().settings;
+    const root = document.documentElement;
+    const appearanceChanged = root.dataset.theme !== theme || root.dataset.palette !== palette;
+    const fallback = surfaceStyle !== 'solid' && (reducedTransparency.matches || forcedColors.matches || !supportsBlur());
+    root.dataset.theme = theme;
+    root.dataset.palette = palette;
+    root.dataset.accent = accent;
+    root.dataset.surface = surfaceStyle === 'solid' || fallback ? 'solid' : 'glass';
+    const lessMotion = reduceMotion || reducedMotion.matches;
+    root.dataset.reduceMotion = String(lessMotion);
+    if (lessMotion) {
+      clearPageMotion();
+      $('#modal').classList.remove('sheet-entry');
+      document.querySelectorAll('.display-pop, .amount-pop').forEach((el) => el.classList.remove('display-pop', 'amount-pop'));
+    }
+    const surface = $('#settingsSurfaceStyle'), motion = $('#settingsReduceMotion'), hint = $('#settingsSurfaceHint');
+    if (surface) surface.value = surfaceStyle;
+    if (motion) motion.checked = reduceMotion;
+    if (hint) hint.textContent = fallback ? 'Using Solid on this device.' : 'Applies to navigation and controls.';
+    for (const [key, value] of [['palette', palette], ['accent', accent]]) {
+      document.querySelectorAll(`[data-${key}-choice]`).forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset[`${key}Choice`] === value));
+      });
+    }
+    const modeHint = $('#settingsModeHint');
+    if (modeHint) modeHint.textContent = theme === 'light' ? 'Light' : palette === 'classic' ? 'OLED Black' : 'Dark';
     document.body.classList.toggle('privacy', !!privacy);
-    $('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#f7f4e9';
-    ['privacyBtn', 'iosPrivacyBtn', 'settingsPrivacyBtn'].forEach(id => {
-      const button = $('#' + id); if (!button) return;
-      button.innerHTML = displayIcon(privacy ? 'show' : 'hide');
-      if (id !== 'iosPrivacyBtn') button.append(privacy ? ' Show' : ' Hide');
-      button.title = privacy ? 'Show amounts' : 'Hide amounts';
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-pressed', String(!!privacy));
-    });
-    ['themeBtn', 'iosThemeBtn', 'settingsThemeBtn'].forEach(id => {
-      const button = $('#' + id); if (!button) return;
-      button.innerHTML = displayIcon(theme === 'dark' ? 'light' : 'dark');
-      if (id !== 'iosThemeBtn') button.append(theme === 'dark' ? ' Light' : ' Dark');
-      button.title = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-      button.setAttribute('aria-label', button.title);
-      button.setAttribute('aria-pressed', String(theme === 'dark'));
-    });
+    if (appearanceChanged) $('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+    const privacyLabel = privacy ? 'Show' : 'Hide';
+    const privacyTitle = `${privacyLabel} amounts`;
+    const dark = theme === 'dark', themeLabel = dark ? 'Light' : 'Dark';
+    const themeTitle = `Switch to ${themeLabel.toLowerCase()} theme`;
+    for (const id of ['privacyBtn', 'iosPrivacyBtn', 'settingsPrivacyBtn']) {
+      syncDisplayButton(id, id === 'iosPrivacyBtn' ? '' : privacyLabel, privacyTitle, !!privacy, privacy ? 'show' : 'hide', lessMotion);
+    }
+    for (const id of ['themeBtn', 'iosThemeBtn', 'settingsThemeBtn']) {
+      syncDisplayButton(id, id === 'iosThemeBtn' ? '' : themeLabel, themeTitle, dark, themeLabel.toLowerCase(), lessMotion);
+    }
   }
   function syncMonth() {
     const label = UI.monthName(ui.ym);
@@ -62,21 +98,36 @@ function startPesoPath() {
     $('#prevMonth').disabled = ui.ym === '1000-01';
     $('#nextMonth').disabled = ui.ym === '9999-12';
   }
-  function render(allowPageMotion = false) {
-    const r = route(), s = S();
-    const animate = allowPageMotion && view.dataset.route && view.dataset.route !== r
-      && pageMotion.matches && !UI.isModalOpen();
-    const ios = document.documentElement.classList.contains('ios-app');
-    syncDisplaySettings();
-    const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
-    const tab = BOTTOM.includes(r) ? r : ['debts', 'installments', 'bills'].includes(r) ? 'payments' : 'more';
-    function link(key, current) {
+  function mountNavigation() {
+    function link(key) {
       const [symbol, label] = ROUTES[key];
-      const late = key === 'installments' && lateCount ? `<span class="badge bad">${lateCount}</span>` : '';
-      return `<a class="nav-link${current ? ' active' : ''}" href="#/${key}"${current ? ' aria-current="page"' : ''}>${ExpressArt.icon(symbol)}${label}${late}</a>`;
+      const late = key === 'installments' ? '<span class="badge bad" id="navLateCount" hidden></span>' : '';
+      return `<a class="nav-link" href="#/${key}">${ExpressArt.icon(symbol)}<span>${label}</span>${late}</a>`;
     }
-    $('#nav').innerHTML = Object.keys(ROUTES).map(k => link(k, k === r)).join('');
-    $('#bottomNav').innerHTML = BOTTOM.map(k => link(k, k === tab)).join('');
+    $('#nav').innerHTML = Object.keys(ROUTES).map(link).join('');
+    $('#bottomNav').innerHTML = '<span class="nav-selection" aria-hidden="true"></span>' + BOTTOM.map(link).join('');
+  }
+  function syncNavigation(r) {
+    const tab = BOTTOM.includes(r) ? r : ['debts', 'installments', 'bills'].includes(r) ? 'payments' : 'more';
+    $('#bottomNav').style.setProperty('--nav-slot', BOTTOM.indexOf(tab));
+    for (const [selector, selected] of [['#nav a', r], ['#bottomNav a', tab]]) {
+      document.querySelectorAll(selector).forEach((link) => {
+        const active = link.hash === `#/${selected}`;
+        link.classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+      });
+    }
+    const lateCount = S().installments.filter((it) => Installments.stats(it).behind > 0).length;
+    const badge = $('#navLateCount');
+    badge.hidden = lateCount === 0;
+    badge.textContent = lateCount || '';
+  }
+  function render(allowPageMotion = false) {
+    const r = route();
+    const animate = allowPageMotion && view.dataset.route && view.dataset.route !== r
+      && pageMotion.matches && !S().settings.reduceMotion && !UI.isModalOpen();
+    syncDisplaySettings();
+    syncNavigation(r);
     $('.main').classList.toggle('home', r === 'dashboard');
     $('#pageTitle').textContent = ROUTES[r][1];
     $('#pageSub').textContent = ROUTES[r][2];
@@ -495,8 +546,25 @@ function startPesoPath() {
   }
 
   function bindSettings() {
+    const deleteAccount = $('[data-act="deleteAccount"]', view);
+    if (deleteAccount) deleteAccount.onclick = () => Accounts.deleteAccount();
     $('#settingsPrivacyBtn').onclick = togglePrivacy;
     $('#settingsThemeBtn').onclick = toggleTheme;
+    for (const key of Object.keys(Store.APPEARANCE)) {
+      document.querySelectorAll(`[data-${key}-choice]`).forEach((button) => {
+        button.onclick = () => {
+          const value = button.dataset[`${key}Choice`];
+          if (S().settings[key] === value) return;
+          S().settings[key] = value; Store.save(); syncDisplaySettings();
+        };
+      });
+    }
+    $('#settingsSurfaceStyle').onchange = (event) => {
+      S().settings.surfaceStyle = event.target.value; Store.save(); syncDisplaySettings();
+    };
+    $('#settingsReduceMotion').onchange = (event) => {
+      S().settings.reduceMotion = event.target.checked; Store.save(); syncDisplaySettings();
+    };
     $('#settingsForm').onsubmit = (e) => {
       e.preventDefault(); const f = e.target.elements, st = S().settings;
       st.name = f.name.value.trim(); st.currency = f.currency.value.trim() || '₱';
@@ -525,7 +593,20 @@ function startPesoPath() {
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (el.matches('input[type=range][data-action="simExtra"]')) $('#simVal').innerHTML = UI.money(el.value);
-    if (el.matches('input[data-filter="q"]')) { clearTimeout(el._t); el._t = setTimeout(() => { ui.txFilter = { ...(ui.txFilter || { type: '', cat: '' }), q: el.value }; render(); const n = $('input[data-filter="q"]'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); }
+    if (el.matches('input[data-filter="q"]')) {
+      ui.txFilter = { ...(ui.txFilter || { type: '', cat: '' }), q: el.value };
+      clearTimeout(el._t);
+      el._t = setTimeout(() => {
+        if (!el.isConnected || route() !== 'transactions' || UI.isModalOpen()) return;
+        const wasFocused = document.activeElement === el;
+        render();
+        if (wasFocused) {
+          const search = $('input[data-filter="q"]');
+          search.focus();
+          search.setSelectionRange(search.value.length, search.value.length);
+        }
+      }, 250);
+    }
   });
   const canClose = () => !document.body.dataset.locked && $('#modalClose').hidden === false;
   $('#modalClose').onclick = () => { if (canClose()) closeModal(); };
@@ -535,7 +616,14 @@ function startPesoPath() {
   $('#nextMonth').onclick = () => setMonth(Store.shiftMonth(ui.ym, 1));
   $('#monthLabel').onclick = chooseMonth;
   $('#quickAdd').onclick = () => A.addTx();
-  const togglePrivacy = () => { S().settings.privacy = !S().settings.privacy; Store.save(); if (route() === 'settings') syncDisplaySettings(); else render(); };
+  const togglePrivacy = () => {
+    S().settings.privacy = !S().settings.privacy; Store.save();
+    if (view.dataset.route === 'settings' && route() === 'settings') { syncDisplaySettings(); return; }
+    render();
+    if (document.documentElement.dataset.reduceMotion !== 'true') {
+      view.querySelectorAll('span.amt').forEach((el) => el.classList.add('amount-pop'));
+    }
+  };
   const toggleTheme = () => { S().settings.theme = S().settings.theme === 'dark' ? 'light' : 'dark'; Store.save(); syncDisplaySettings(); };
   $('#privacyBtn').onclick = $('#iosPrivacyBtn').onclick = togglePrivacy;
   $('#themeBtn').onclick = $('#iosThemeBtn').onclick = toggleTheme;
@@ -547,8 +635,10 @@ function startPesoPath() {
   view.addEventListener('animationend', (event) => {
     if (event.animationName === 'page-settle' && event.target === view.firstElementChild) clearPageMotion();
   });
-  if (pageMotion.addEventListener) pageMotion.addEventListener('change', clearPageMotion);
-  else pageMotion.addListener(clearPageMotion);
+  [reducedTransparency, forcedColors, reducedMotion].forEach((query) => {
+    if (query.addEventListener) query.addEventListener('change', syncDisplaySettings);
+    else if (query.addListener) query.addListener(syncDisplaySettings);
+  });
 
   /* ---------- PIN lock ---------- */
   function lock(after) {
@@ -560,6 +650,7 @@ function startPesoPath() {
 
   /* ---------- Boot ---------- */
   Guide.init({ ui, render, A });
+  mountNavigation();
   render();
   const boot = () => { if (S().settings.onboard.welcome) Guide.welcome(); };
   if (S().settings.pin) lock(boot); else boot();

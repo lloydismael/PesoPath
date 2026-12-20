@@ -1,11 +1,11 @@
-# 🌿 PesoPath v1.2: Budget Tracker, Debt-Freedom Planner & Installment Tracker
+# 🌿 PesoPath: Budget Tracker, Debt-Freedom Planner & Installment Tracker
 
 PesoPath is a plain HTML, CSS and JavaScript app for web, Android and iOS. Sign up or log in with Google, Facebook or email and password. Supabase Auth identifies the account; PostgreSQL keeps its financial records in sync. Azure Static Web Apps still hosts the web client.
 
 ## ▶️ Run it in VS Code
 1. Open the checkout and run `npm ci` with Node 22+. This copies the Supabase browser SDK into the app for offline use.
 2. Configure accounts below. Without a project, the app shows **Account setup required** and leaves existing records untouched.
-3. Run `npm start` and open <http://localhost:5173/>. Use localhost or HTTPS, not a `file:` URL.
+3. Run `npm start` and open <http://localhost:52731/>. Use localhost or HTTPS, not a `file:` URL.
 
 `npm test` runs the local regression tests. `npm run test:ui` needs Chrome or Edge (set `CHROME_PATH` if needed). Use `npm run test:ui -- account` for just the account flows. Tests use synthetic data and simulated Supabase responses; no project or provider credentials are needed.
 When updating cached web assets, keep the asset versions in `index.html` and the service-worker `VERSION` in sync; the tests check this.
@@ -18,13 +18,16 @@ When updating cached web assets, keep the asset versions in `index.html` and the
    | Client | Sign-in and confirmation | Password reset |
    |---|---|---|
    | Web | `https://app.example.com/` | `https://app.example.com/?recovery=1` |
-   | Local development | `http://localhost:5173/` | `http://localhost:5173/?recovery=1` |
+   | Local development | `http://localhost:52731/` | `http://localhost:52731/?recovery=1` |
    | Android and iOS | `ph.pesopath.app://auth/callback` | `ph.pesopath.app://auth/callback?recovery=1` |
 
 4. Set `url` (HTTPS project origin, no trailing slash) and `publishableKey` (`sb_publishable_…`) in [config.js](js/config.js). These values ship in all clients. **Never put provider secrets, database credentials or service-role keys in the app.** Run `node js/config.js` to check the format. The Azure workflow blocks an unconfigured release; it does not provision or test the live project.
 5. Rebuild native apps after configuration. Test each provider, email confirmation and **Forgot password?** on web and both native platforms. Open email links in the same browser profile or native installation that requested them: the PKCE verifier stays there. Test offline edits and reconnection on two devices with the same test account, then confirm a different account opens separate records.
 
+For packaged builds, set `PESOPATH_SUPABASE_URL` and `PESOPATH_SUPABASE_PUBLISHABLE_KEY` together in the build environment or as GitHub Actions repository **variables**. These public values override the source configuration in the generated web, Android and iOS bundles. `npm start` serves the source configuration directly. Use the same project on all platforms. The production workflow calls the iOS build from `main`; it does not require a separate mobile branch.
+
 ### Using the tracker
+The Express home screen combines the remaining budget and quick expense actions with the detailed financial overview. Use **Settings ? Appearance** to choose a palette, accent and Auto, Glass or Solid surfaces. Glass falls back to Solid when unavailable. Reduce motion disables transitions without changing navigation.
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
 On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance.
 Form dialogs scroll vertically only. Fields fill the available width on phones, and paired fields share the row evenly on wider screens.
@@ -35,16 +38,16 @@ Form dialogs scroll vertically only. Fields fill the available width on phones, 
 **With Supabase configured:**
 
 1. Open the **Run and Debug** view (`Ctrl+Shift+D`) — or press **F5** directly.
-2. Pick **PesoPath (Edge)** or **PesoPath (Chrome)** from the dropdown.
+2. Pick **PesoPath (Integrated Browser)**, **PesoPath (Edge)** or **PesoPath (Chrome)** from the dropdown.
 3. Press **F5** (or the ▶ button).
 
-That starts a local server on <http://localhost:5173> and opens the app in the debug browser, so breakpoints in `js/*.js` work. Stop with **Shift+F5**. To run the server alone, use **Terminal → Run Task → Start PesoPath** or `npm run serve`.
+That starts a local server on <http://localhost:52731> and opens the app in the debug browser, so breakpoints in `js/*.js` work. Stop debugging with **Shift+F5**. Terminate the server task before starting another instance on the same port. To run the server alone, use **Terminal → Run Task → Start PesoPath** or `npm run serve`.
 
 ### Where things live
 - `android/` and `ios/` are separate native projects that both use the web app in this checkout. Leave them in place.
 - `dist/` is generated by `npm run web:copy`; `node_modules/` is installed by npm. VS Code hides both from the Explorer.
 - `artifacts/Installers/` keeps local APKs and IPAs. `artifacts/Backups/` holds local rollback copies. Git ignores `artifacts/` and the preview does not serve it. Do not serve or upload the entire checkout with a generic static server; use the provided preview or publish only the web files.
-- The redesign remains separate from `main` on the local `feat/visual-redesign` branch. Its former checkout was archived under `artifacts/Backups/`.
+- Use `main` for the combined application. Older worktrees and archived installers do not automatically receive changes from `main`. Start the preview from this checkout.
 
 ## 📱 Install on your phone (Android / iOS)
 Two routes: a **native app** (real `.apk` / iOS build) or a **PWA** (fast, no store).
@@ -192,7 +195,8 @@ Export a JSON backup before switching to the Azure origin or replacing an instal
 - **Upgrading from local-only storage:** sign in on the original installation or web origin. Check the account and record counts before choosing **Sync my records**. Enter the existing device PIN if prompted. Choose **Use another account** instead if the records aren't yours. The unassigned copy is removed only after the account copy is saved locally.
 - **Merging:** PesoPath combines device and cloud records, flagging possible duplicates and conflicting edits. Review each choice, use **Undo last decision** if needed, then select **Continue** to save.
 - **Offline:** after the first successful sign-in, stay signed in to work offline. Changes are saved locally and retried on reconnect. Check **Settings → Sync now** and wait for **Synced** before clearing storage or switching devices. Clearing site data or uninstalling can lose unsynced changes.
-- **Privacy:** signing out ends access in the app but retains that account's local copy. Financial records in `localStorage` and exported JSON are not encrypted by the app. Use a trusted device. The PIN, privacy mode, appearance and demo records do not sync. Session data is stored separately in IndexedDB and excluded from backups.
+- **Privacy:** signing out ends access in the app but retains that account's local copy. Financial records in `localStorage` and exported JSON are not encrypted by the app. Use a trusted device. The PIN, privacy mode, appearance and demo records do not sync. Session data is stored separately in the iOS Keychain or IndexedDB on other platforms and excluded from backups.
+- **Delete account:** outside demo mode, finish syncing, then use **Settings ? Delete account**. Sign in again with the same identity and confirm separately. This removes the PesoPath account and cloud workspace, not the Google or Facebook account. Other devices can retain offline copies. For an existing `peso_workspaces` installation, apply only the self-service deletion section of [schema.sql](supabase/schema.sql). Do not apply the old optional guest-sync schema alongside it.
 - **Backups:** export JSON before moving to another origin or installation. Restoring a personal backup **replaces** the current records rather than merging them. Both restore and **Clear all** sync to other devices on the same account. Demo changes stay separate.
 
 ## 🧭 Guided first-time setup (new in v1.2)

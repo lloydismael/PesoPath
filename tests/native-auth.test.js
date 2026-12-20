@@ -27,6 +27,25 @@ function native(launchUrl) {
   return { auth, events, Browser };
 }
 
+test('native iOS requires Keychain and never falls back to browser storage', async () => {
+  const Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', Plugins: {} };
+  const open = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'session-vault.js'), 'utf8') + '\nopenSessionVault', { window: { Capacitor } });
+  await assert.rejects(open(), /Keychain/);
+  const data = new Map();
+  Capacitor.Plugins.PesoPathAuth = {
+    getItem: ({ key }) => ({ value: data.get(key) ?? null }),
+    setItem: ({ key, value }) => data.set(key, value),
+    removeItem: ({ key }) => data.delete(key),
+  };
+  const vault = await open();
+  const key = 'peso-auth:https://project.supabase.co';
+  await vault.setItem(key, 'session');
+  assert.equal(data.get(key), 'session');
+  assert.equal(await vault.getItem(key), 'session');
+  await vault.removeItem(key);
+  assert.equal(await vault.getItem(key), null);
+});
+
 test('web startup does not require or register Capacitor plugins', async () => {
   for (const auth of [load(), load({ isNativePlatform: () => false })]) {
     assert.equal(auth.isNative, false);

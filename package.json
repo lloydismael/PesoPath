@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node scripts/serve.js",
     "serve": "node scripts/serve.js",
-    "test": "node tests/debt.test.js && node tests/installments.test.js && node tests/ios-charts.test.js && node tests/service-worker.test.js && node --test tests/serve.test.js tests/workspace.test.js tests/merge.test.js tests/native-auth.test.js",
+    "test": "node tests/debt.test.js && node tests/installments.test.js && node tests/ios-charts.test.js && node tests/service-worker.test.js && node --test tests/serve.test.js tests/workspace.test.js tests/merge.test.js tests/native-auth.test.js tests/account-deletion.test.js",
     "postinstall": "node scripts/copy-sdk.js",
     "test:ui": "node tests/ui-browser.test.js",
     "web:copy": "node scripts/copy-web.js",

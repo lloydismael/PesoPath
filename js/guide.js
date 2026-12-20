@@ -84,7 +84,7 @@ const Guide = (() => {
   const isActive = () => ob().active && !ob().finished;
   const stepNo = (st) => applicable().indexOf(st) + 1;
 
-  /* ---------- Checklist HTML (drawer + dashboard) ---------- */
+  /* ---------- Checklist HTML ---------- */
   function checklistHtml() {
     const nx = nextStep();
     let html = '<div class="checklist">', last = '';
@@ -106,17 +106,13 @@ const Guide = (() => {
     return html + '</div>';
   }
 
-  /** Dashboard hero card while setup is in progress */
   function heroHtml() {
-    const p = progress(), nx = nextStep(), name = S().settings.name;
+    const p = progress(), nx = nextStep();
     return `<div class="card setup-hero">
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-        <div><h3 style="font-size:20px">👋 Welcome${name ? ', ' + esc(name) : ''}! Let’s set up PesoPath</h3><small>Follow the steps in order — the most important ones come first. About 5–8 minutes.</small></div>
-        <span style="font-size:28px;font-weight:800">${p.done}/${p.total}</span></div>
-      <div class="progress" style="margin-top:12px;height:10px"><i style="width:${p.pct}%"></i></div>
-      ${nx ? `<div class="next-box"><div class="ico" style="background:var(--warn-50);font-size:22px">${nx.icon}</div>
-        <div style="flex:1;min-width:180px"><small>STEP ${stepNo(nx)} · ${GROUPS[nx.group].badge[1].toUpperCase()}</small><div style="font-weight:700;font-size:15px">${esc(nx.title)}</div><small>${esc(nx.why)}</small></div>
-        <button class="btn primary lg" data-g="start" data-id="${nx.id}">Start →</button></div>` : ''}
+      <div class="card-head"><h2>Setup</h2><small>${p.done} of ${p.total} done</small></div>
+      ${UI.progress(p.pct)}
+      ${nx ? `<div class="next-box"><b>${esc(nx.title)}</b>
+        <button class="btn primary" data-g="start" data-id="${nx.id}">Start</button></div>` : ''}
     </div>`;
   }
 
@@ -312,11 +308,11 @@ const Guide = (() => {
       else if (g === 'skip') skip(el.dataset.id);
       else if (g === 'close') closePanel();
       else if (g === 'end') stop();
-      else if (g === 'later') { $('#guideNext').hidden = true; $('#guideFab').classList.add('pulse'); }
+      else if (g === 'later') { $('#guideNext').hidden = true; $('#guideFab').classList.add('has-next'); }
       else if (g === 'exitspot') { clearSpot(); pending = null; }
       else if (g === 'tipbtn' && spotStep && spotStep.tipButton) { const fn = spotStep.tipButton[1]; clearSpot(); fn(); }
     });
-    $('#guideFab').onclick = () => { $('#guideFab').classList.remove('pulse'); openPanel(); };
+    $('#guideFab').onclick = () => { $('#guideFab').classList.remove('has-next'); openPanel(); };
     const re = () => { if (spotEl) drawSpot(); };
     window.addEventListener('resize', re);
     window.addEventListener('scroll', re, true);

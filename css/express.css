@@ -1,12 +1,13 @@
 /* Peso Express: paper, mint and station green */
-:root:not([data-theme="dark"]) {
+:root:not([data-theme="dark"]):is([data-palette="classic"], :not([data-palette])) {
   --bg: #f7f4e9; --card: #fffdf5; --text: #103e34; --muted: #51685e; --line: #dce3d6;
-  --primary: #0f5741; --primary-600: #084735; --primary-50: #d9f4e6; --ok: #146748;
+  --palette-primary: #0f5741; --palette-tint: #d9f4e6; --ok: #146748;
   --bad: #a63919; --bad-50: #ffeadc; --info: #246258; --info-50: #e7f3ec;
   --shadow: 0 3px 12px #18392308;
 }
 :root { --accent: #d95623; --station: #104937; --gold: #ffcc77; }
-:root[data-theme="dark"] { --card: #101e1a; --primary: #85e4bb; --primary-50: #18372c; --line: #314a40; --accent: #ff8755; }
+:root[data-theme="dark"][data-palette="classic"] { --card: #101e1a; --palette-primary: #85e4bb; --palette-tint: #18372c; --line: #314a40; --accent: #ff8755; }
+:root[data-palette]:not([data-palette="classic"]) { --station: var(--hero-to); }
 body { font-family: 'Segoe UI', system-ui, sans-serif; }
 .ic { display: inline-block; width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 .amt { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -113,10 +114,6 @@ body { font-family: 'Segoe UI', system-ui, sans-serif; }
   .main .month-picker { min-width: 0; flex: 1; justify-content: space-between; }
   .main .month-picker-trigger { font-size: 12px; }
   .main .month-picker-chevron { display: none; }
-  .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
-  .bottom-nav a.nav-link { padding: 4px 0; position: relative; font-weight: 650; gap: 4px; }
-  .bottom-nav a.active { background: transparent; }
-  .bottom-nav a.active::before { content: ''; position: absolute; top: -6px; height: 3px; width: 30px; background: var(--accent); border-radius: 2px; }
   .bottom-nav .ic { width: 23px; height: 23px; }
   .ticket, .express .log-expense { margin-inline: 0; width: 100%; }
   .shortcuts { margin-inline: -2%; }

@@ -21,6 +21,12 @@
       return Response.json(token);
     }
     if (url.pathname.endsWith('/recover') || url.pathname.endsWith('/logout')) return Response.json({});
+    if (url.pathname.endsWith('/rpc/peso_delete_account')) {
+      const row = JSON.parse(sessionStorage.getItem(rowKey));
+      if (method !== 'POST' || !row || JSON.parse(options.body).expected_revision !== row.revision) return Response.json(false);
+      sessionStorage.removeItem(rowKey);
+      return Response.json(true);
+    }
     if (!url.pathname.endsWith('/peso_workspaces')) throw new Error('Unexpected request');
     const row = JSON.parse(sessionStorage.getItem(rowKey));
     if (method !== 'POST' && url.searchParams.get('owner_id') !== 'eq.' + user.id) throw new Error('Wrong workspace owner');
@@ -38,6 +44,11 @@
   if (params.has('native')) window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
   if (window.Capacitor) {
     window.Capacitor.Plugins = {
+      PesoPathAuth: {
+        getItem: async ({ key }) => ({ value: sessionStorage.getItem('fixture-keychain:' + key) }),
+        setItem: async ({ key, value }) => sessionStorage.setItem('fixture-keychain:' + key, value),
+        removeItem: async ({ key }) => sessionStorage.removeItem('fixture-keychain:' + key),
+      },
       App: { addListener(event, fn) { window.fixtureCallback = fn; }, getLaunchUrl: async () => undefined },
       Browser: { close: async () => {}, open: async ({ url }) => { window.fixtureProvider = new URL(url); } },
     };

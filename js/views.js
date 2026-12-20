@@ -78,9 +78,18 @@ const Views = (() => {
       ${compact ? '' : `<div class="row-actions"><button class="icon-btn" data-action="editTx" data-id="${t.id}" aria-label="Edit transaction ${esc(t.note || label)}" title="Edit">${icon('edit')}</button><button class="icon-btn" data-action="delTx" data-id="${t.id}" aria-label="Delete transaction ${esc(t.note || label)}" title="Delete">${icon('trash')}</button></div>`}</div>`;
   }
 
+  const paymentKinds = { bill: ['Bill', 'payBill'], inst: ['Installment', 'payInst'], debt: ['Debt', 'payDebt'] };
   function payButton(b) {
-    const action = { bill: 'payBill', inst: 'payInst', debt: 'payDebt' }[b.kind];
-    return `<button class="btn sm" data-action="${action}" data-id="${esc(b.id)}" data-ym="${b.ym || ''}" aria-label="Pay ${esc(b.name)}">Pay</button>`;
+    const [kind, action] = paymentKinds[b.kind];
+    return `<button class="btn sm ${b.overdue ? 'danger' : ''}" data-action="${action}" data-id="${esc(b.id)}" data-ym="${b.ym || ''}" aria-label="Pay ${kind.toLowerCase()}: ${esc(b.name)}">Pay</button>`;
+  }
+
+  function dueRow(b) {
+    const [kind] = paymentKinds[b.kind];
+    const timing = b.overdue ? 'Overdue' : b.inDays === 0 ? 'Due today' : `In ${b.inDays} ${b.inDays === 1 ? 'day' : 'days'}`;
+    return `<div class="item due-item"><div class="grow"><div class="title">${esc(b.name)}</div>
+      <small>${kind} · <span class="${b.overdue ? 'neg' : ''}">${timing}</span></small><b class="due-amount">${money(b.amount)}</b></div>
+      ${payButton(b)}</div>`;
   }
 
   const { icon, landscape, illustration } = ExpressArt;
@@ -136,6 +145,9 @@ const Views = (() => {
     const insts = instList().filter((x) => !x.st.done);
     const setup = Guide.isActive();
 
+    const hasIncome = tot.income > 0, left = roundMoney(tot.net);
+    const overspent = hasIncome && left < 0 && !s.settings.privacy;
+
     let top = '';
     if (ob.demo) top += `<div class="demo-banner"><b>Demo data</b><button class="btn sm" data-action="startOwn">Start my own setup ${icon('right')}</button></div>`;
     if (setup) top += `<div class="grid g2" style="margin-bottom:16px;align-items:start">${Guide.heroHtml()}<div class="card"><div class="card-head"><h3>${icon('guide')} Setup checklist</h3><small>Most important first</small></div><div style="max-height:420px;overflow:auto;padding-right:4px">${Guide.checklistHtml()}</div></div></div>`;
@@ -160,15 +172,31 @@ const Views = (() => {
         <div class="list">${recent.map(t => txRow(t, true)).join('') || '<p class="muted">No activity this month.</p>'}</div></div>
       </div>
     </div>
-    <div class="grid g4">
-      <div class="card stat hero"><div class="label">Net worth</div><div class="value">${money(Store.netWorth())}</div><small>Assets ${money(assets)} · Debts ${money(debt)} · Installments ${money(instBal)}</small></div>
-      <div class="card stat"><div class="label">Income · ${monthName(ym)}</div><div class="value pos">${money(tot.income)}</div>${!tot.income && s.settings.monthlyIncome ? `<small>Expected ${money(s.settings.monthlyIncome)}</small>` : ''}</div>
-      <div class="card stat"><div class="label">Expenses</div><div class="value neg">${money(tot.expense)}</div></div>
-      ${tot.income > 0 ? `<div class="card stat"><div class="label">Net cash flow</div><div class="value" style="color:var(--info)">${money(tot.net)}</div><small>Income − expenses this month</small></div>`
-        : `<div class="card stat"><div class="label">Cash on hand</div><div class="value" style="color:var(--info)">${money(Store.liquid())}</div><small>No income logged yet this month</small></div>`}
+    <div class="dashboard-stack">
+    <div class="dashboard-lead">
+      <section class="card monthly-card ${overspent ? 'overspent' : ''}" data-dashboard-section="monthly" aria-labelledby="monthlyTitle">
+        <h2 id="monthlyTitle">${hasIncome ? 'Left to spend' : 'Cash on hand'}</h2>
+        <div class="monthly-value ${overspent ? 'neg' : ''}">${money(hasIncome ? left : Store.liquid())}</div>
+        <small>${overspent ? 'Spent more than earned · ' : hasIncome ? '' : 'No income logged · '}${monthName(ym)}</small>
+        <dl class="dashboard-figures">
+          <div><dt>Income</dt><dd>${money(tot.income)}${!hasIncome && s.settings.monthlyIncome ? `<small>Expected ${money(s.settings.monthlyIncome)}</small>` : ''}</dd></div>
+          <div><dt>Spent</dt><dd>${money(tot.expense)}</dd></div>
+        </dl>
+      </section>
+      <section class="card" data-dashboard-section="due" aria-labelledby="dueTitle">
+        <div class="card-head"><h2 id="dueTitle">Due soon</h2><a href="#/payments">Payments ›</a></div>
+        <small>Next 7 days</small>
+        <div class="list">${bills.length ? bills.map(dueRow).join('')
+          : s.bills.length || s.debts.length || s.installments.length ? '<div class="empty">Nothing due.</div>' : emptyCta('🧾', 'No bills yet.', 'go', '＋ Add bills', 'bills')}</div>
+      </section>
     </div>
 
-    <div class="grid g2" style="margin-top:16px">
+    <section class="card stat" data-dashboard-section="net-worth" aria-labelledby="netWorthTitle">
+      <h2 id="netWorthTitle">Net worth</h2><div class="value">${money(Store.netWorth())}</div>
+      <dl class="dashboard-figures net-worth-figures"><div><dt>Assets</dt><dd>${money(assets)}</dd></div><div><dt>Debts</dt><dd>${money(debt)}</dd></div><div><dt>Installments</dt><dd>${money(instBal)}</dd></div></dl>
+    </section>
+
+    <div class="grid g2">
       <div class="card"><div class="card-head"><h3>${icon('goals')} Debt-free countdown</h3><a href="#/debts">Plan ›</a></div>${debtCard}</div>
       <div class="card">
         <div class="card-head"><h3>${icon('guide')} Your next best step</h3><a href="#/debts">Why ›</a></div>
@@ -179,7 +207,7 @@ const Views = (() => {
       </div>
     </div>
 
-    <div class="grid g3" style="margin-top:16px">
+    <div class="grid g2">
       <div class="card">
         <h3 style="margin-bottom:12px">Quick actions</h3>
         <div class="quick">
@@ -191,11 +219,6 @@ const Views = (() => {
         <div class="quote" style="margin-top:14px">“${QUOTES[new Date().getDate() % QUOTES.length]}” 🌱</div>
       </div>
       <div class="card">
-        <div class="card-head"><h3>Due in the next 7 days</h3><a href="#/payments">Payments ›</a></div>
-        <div class="list">${bills.length ? bills.map((b) => `<div class="item"><div class="ico">${b.kind === 'debt' ? icon('debts') : b.kind === 'inst' ? icon('installments') : icon('calendar')}</div><div class="grow"><div class="title">${esc(b.name)}</div><small class="${b.overdue ? 'neg' : ''}">${b.overdue ? 'Overdue!' : b.inDays === 0 ? 'Due today' : 'In ' + b.inDays + ' day(s)'}</small></div><b>${money(b.amount)}</b>${payButton(b)}</div>`).join('')
-          : s.bills.length || s.debts.length || s.installments.length ? '<div class="empty">Nothing due. 🎉</div>' : emptyCta('🧾', 'Add bills so due dates show here.', 'go', '＋ Add bills', 'bills')}</div>
-      </div>
-      <div class="card">
         <div class="card-head"><h3>${icon('installments')} Installments</h3><a href="#/installments">View all ›</a></div>
         ${insts.length ? `<small>${money(Store.installmentMonthly())}/month · ${money(instBal)} remaining</small>
         <div style="margin-top:6px">${insts.slice(0, 4).map(({ it, st, color }) => `<div class="mini-inst"><div class="ico" style="width:34px;height:34px;background:${color}22">${esc(it.icon || '📦')}</div>
@@ -204,7 +227,7 @@ const Views = (() => {
           ${st.behind ? '<span class="badge bad">Late</span>' : `<b style="font-size:12px">${st.pct}%</b>`}</div>`).join('')}</div>`
         : '<div class="empty">No active installments 🎉</div>'}
       </div>
-    </div>`;
+    </div></div>`;
   }
 
   function pass(art, title, amount, caption) {
@@ -270,8 +293,8 @@ const Views = (() => {
         <button class="btn ghost sm" data-action="importCsv">${icon('upload')} Import CSV</button>
         <button class="btn ghost sm" data-action="exportCsv">${icon('download')} Export CSV</button>
       </div>
-      <small>${list.length} transaction(s) · Net ${money(tot)}</small>
-      <div class="list" style="margin-top:6px">${list.length ? list.map(t => txRow(t)).join('') : '<div class="empty">No matching activity this month.</div>'}</div>
+      <small>${list.length} ${list.length === 1 ? 'transaction' : 'transactions'} · Net ${money(tot)}</small>
+      <div class="list" style="margin-top:6px">${list.length ? list.map(t => txRow(t)).join('') : S().transactions.length ? '<div class="empty">No matching transactions.</div>' : '<div class="empty">No transactions yet.</div>'}</div>
     </div>`;
   }
 
@@ -285,12 +308,12 @@ const Views = (() => {
     const [y, m] = ym.split('-').map(Number);
     const daysLeft = Math.max(0, new Date(y, m, 0).getDate() - (nowYm() === ym ? new Date().getDate() : 0));
 
-    const head = `${!totalBudget ? `<div class="card setup-hero" style="margin-bottom:16px"><h3>🎯 You don’t have a budget yet</h3><small>We’ll suggest an amount for every category based on your income (${money(inc)}), debts, installments and bills using the 50/30/20 rule.</small>
+    const head = `${!totalBudget ? `<div class="card setup-hero" style="margin-bottom:16px"><h3>No budget yet</h3>
         <div style="margin-top:12px"><button class="btn lg budget-suggest" data-action="autoBudget">✨ Suggest my budget</button></div></div>` : ''}
     <div class="grid g3">
       <div class="card" style="display:flex;gap:16px;align-items:center">${UI.ring(pct(totalSpent, totalBudget))}<div><div style="font-size:20px;font-weight:700">${money(totalSpent)}</div><small>of ${money(totalBudget)}</small></div></div>
       <div class="card stat"><div class="label">Remaining</div><div class="value ${totalBudget - totalSpent < 0 ? 'neg' : 'pos'}">${money(totalBudget - totalSpent)}</div><small>${daysLeft} day(s) left · ${money(Math.max(0, totalBudget - totalSpent) / Math.max(1, daysLeft))}/day</small></div>
-      <div class="card stat"><div class="label">Zero-based check: income − budgeted</div><div class="value ${inc - totalBudget < 0 ? 'neg' : ''}">${money(inc - totalBudget)}</div><small>${inc - totalBudget > 0 ? 'Give these pesos a job!' : inc - totalBudget === 0 ? 'Every peso has a job ✅' : 'Budgeted more than income'}</small></div>
+      <div class="card stat"><div class="label">Unallocated income</div><div class="value ${inc - totalBudget < 0 ? 'neg' : ''}">${money(inc - totalBudget)}</div><small>${inc - totalBudget > 0 ? 'Available to budget' : inc - totalBudget === 0 ? 'Fully allocated' : 'Budget exceeds income'}</small></div>
     </div>`;
 
     const tabs = `<div class="toolbar" style="margin-top:16px"><div class="tabs">${[['category', 'By Category'], ['method', 'By Method'], ['paycheck', 'By Paycheck']].map(([k, l]) => `<button class="tab ${tab === k ? 'active' : ''}" data-action="tab" data-key="budgetTab" data-id="${k}">${l}</button>`).join('')}</div><span style="flex:1"></span>
@@ -312,7 +335,7 @@ const Views = (() => {
       const row = (k, label, target, desc) => { const p = pct(groups[k], base); return `<div class="item"><div class="grow"><div style="display:flex;justify-content:space-between"><b>${label}</b><small>${money(groups[k])} · ${p}% of income (target ${target}%)</small></div><div style="margin-top:6px">${progress(target ? (p / target) * 100 : 0)}</div><small>${desc}</small></div>${k === 'savings' ? (p >= target ? '<span class="badge ok">On target</span>' : '<span class="badge warn">Below target</span>') : p > target ? '<span class="badge bad">Over</span>' : '<span class="badge ok">OK</span>'}</div>`; };
       body = `<div class="grid g2"><div class="card"><h3>50 / 30 / 20 rule</h3><p class="muted">Based on ${money(inc)} income this month.</p><div class="list">
         ${row('needs', 'Needs', 50, 'Housing, food, transport, utilities, health')}${row('wants', 'Wants', 30, 'Shopping, subscriptions, dining out')}${row('savings', 'Savings & debt', 20, 'Debt payments, installments, emergency fund, goals')}</div></div>
-        <div class="card"><h3>Envelope method</h3><p class="muted">Each category is an “envelope”. When it’s empty, stop spending.</p><div class="list">${cats.filter((c) => Store.budgetFor(c.id, ym)).map((c) => { const left = Store.budgetFor(c.id, ym) - (spent[c.id] || 0); return `<div class="item"><span>✉️</span><div class="grow">${c.icon} ${esc(c.name)}</div><b class="${left < 0 ? 'neg' : 'pos'}">${money(left)} left</b></div>`; }).join('') || '<div class="empty">Set a budget to fill your envelopes.</div>'}</div></div></div>`;
+        <div class="card"><h3>Envelope budget</h3><div class="list">${cats.filter((c) => Store.budgetFor(c.id, ym)).map((c) => { const left = Store.budgetFor(c.id, ym) - (spent[c.id] || 0); return `<div class="item"><span>✉️</span><div class="grow">${c.icon} ${esc(c.name)}</div><b class="${left < 0 ? 'neg' : 'pos'}">${money(left)} left</b></div>`; }).join('') || '<div class="empty">Set a category budget first.</div>'}</div><details class="view-details"><summary>Details</summary><p class="muted">Each category has a spending limit. Stop spending when it’s reached.</p></details></div></div>`;
     } else {
       const pd = s.settings.paydays.map(Number).sort((a, b) => a - b);
       const last = new Date(y, m, 0).getDate();
@@ -353,12 +376,23 @@ const Views = (() => {
 
     let body = '';
     if (tab === 'list') {
-      body = `<div class="card"><div class="table-wrap"><table><thead><tr><th>Debt</th><th>Type</th><th class="num">Balance</th><th class="num">APR</th><th class="num">Minimum</th><th class="num">Due</th><th>Flag</th><th></th></tr></thead><tbody>
-      ${s.debts.map((d) => { const f = DebtEngine.flag(d); const paid = pct((+d.original || +d.balance) - d.balance, +d.original || +d.balance); return `<tr><td><b>${esc(d.name)}</b><div style="width:140px;margin-top:4px">${progress(paid)}</div><small>${paid}% paid</small></td><td>${DEBT_TYPES[d.type] || d.type}</td><td class="num">${money(d.balance)}</td><td class="num">${d.apr}%</td><td class="num">${money(d.minPayment)}</td><td class="num">Day ${d.dueDay}</td><td><span class="badge ${f.cls}">${f.label}</span></td>
-        <td><div class="row-actions">${d.balance > 0 ? `<button class="btn sm" data-action="payDebt" data-id="${d.id}">Pay</button>` : ''}<button class="icon-btn" data-action="editDebt" data-id="${d.id}" aria-label="Edit debt ${esc(d.name)}">${icon('edit')}</button><button class="icon-btn" data-action="delDebt" data-id="${d.id}" aria-label="Delete debt ${esc(d.name)}">${icon('trash')}</button></div></td></tr>`; }).join('') || '<tr><td colspan="8" class="empty"><div style="font-size:34px">💳</div>No debts yet. Click “＋ Add debt” for each credit card, loan or lending app.</td></tr>'}
-      </tbody></table></div>
-      <div style="margin-top:10px" class="badges"><span class="badge bad">🔴 APR ≥ 24% or overdue = Urgent</span><span class="badge warn">🟠 Due within 7 days</span><span class="badge ok">🟢 Low interest / stable</span></div>
-      <div class="callout" style="margin-top:12px">📦 Fixed-term purchases (gadgets, appliances via Home Credit, SPayLater, card installments) are tracked in <a href="#/installments">Installments</a>.</div></div>`;
+      const rows = s.debts.map((d) => {
+        const flag = DebtEngine.flag(d);
+        const original = +d.original || +d.balance;
+        const paid = pct(original - d.balance, original);
+        const name = esc(d.name), id = esc(d.id);
+        return `<li class="record debt-record card">
+          <div class="record-heading"><div><h3>${name}</h3><small>${esc(DEBT_TYPES[d.type] || d.type)}</small></div><span class="badge ${flag.cls}">${flag.label}</span></div>
+          ${UI.recordFacts([['Balance', money(d.balance)], ['Minimum', money(d.minPayment)], ['APR', `${esc(d.apr)}%`], ['Due', `Day ${esc(d.dueDay)}`]])}
+          <div class="debt-progress"><small>${paid}% paid</small>${progress(paid)}</div>
+          <div class="row-actions debt-actions">
+            ${d.balance > 0 ? `<button class="btn sm" data-action="payDebt" data-id="${id}" aria-label="Pay debt ${name}">Pay</button>` : ''}
+            <button class="btn ghost sm" data-action="editDebt" data-id="${id}" aria-label="Edit debt ${name}">Edit</button>
+            <button class="btn ghost sm" data-action="delDebt" data-id="${id}" aria-label="Delete debt ${name}">Delete</button>
+          </div></li>`;
+      }).join('');
+      body = `${rows ? `<ul class="record-list debt-records" role="list">${rows}</ul>` : '<div class="card empty">No debts yet. Use “＋ Add debt” to start.</div>'}
+      <details class="view-details"><summary>About debt status</summary><p class="muted">Overdue debts and APRs of 24% or more are urgent. Track fixed-term purchases in <a href="#/installments">Installments</a>.</p></details>`;
     } else if (tab === 'plan') {
       const plan = debtPlan();
       const ordered = DebtEngine.order(s.debts, s.settings.strategy, s.settings.customOrder);
@@ -367,7 +401,7 @@ const Views = (() => {
         <div class="list">${ordered.map((d, i) => { const r = plan.debts.find((x) => x.id === d.id); const f = DebtEngine.flag(d); return `<div class="item"><div class="rank">${i + 1}</div><div class="grow"><div class="title">${esc(d.name)} ${i === 0 ? '<span class="badge bad">Focus here</span>' : ''}</div><small>${money(d.balance)} @ ${d.apr}% APR · <span class="badge ${f.cls}">${f.label}</span></small></div>
           <div style="text-align:right"><small>Paid off</small><div><b>${r && r.paidOffMonth ? DebtEngine.monthLabel(r.paidOffMonth) : '—'}</b></div></div>
           ${s.settings.strategy === 'custom' ? `<div style="display:flex;flex-direction:column"><button class="icon-btn" data-action="moveDebt" data-id="${d.id}" data-dir="-1" aria-label="Move ${esc(d.name)} up">▲</button><button class="icon-btn" data-action="moveDebt" data-id="${d.id}" data-dir="1" aria-label="Move ${esc(d.name)} down">▼</button></div>` : ''}</div>`; }).join('') || '<div class="empty">No active debts 🎉</div>'}</div>
-        <div class="tip" style="margin-top:12px">💡 <div>Always pay the <b>minimum on all debts</b>, then throw every extra peso at #1. When it’s gone, its payment <b>rolls over</b> to #2 (snowball effect).</div></div>
+        <p class="muted">Pay all minimums first.</p><details class="view-details"><summary>Details</summary><p class="muted">Put extra money toward the first debt. Once it’s paid, roll that payment into the next debt.</p></details>
       </div>
       <div class="card"><h3>Projected total debt</h3><p class="muted">${!active.length ? 'Add debts to see your projection.' : plan.feasible ? `Debt-free in <b>${plan.months} months</b> (${DebtEngine.monthLabel(plan.months)}) · Total interest ${money(plan.totalInterest)}` : 'Not feasible with current payments – increase the extra amount.'}</p>
         ${UI.line([total, ...(plan.timeline || [])], { color: '#ef4444', labels: [[0, 'Now'], [(plan.timeline || []).length, DebtEngine.monthLabel(plan.months)]] })}
@@ -416,11 +450,11 @@ const Views = (() => {
         <div><small>Remaining</small><b class="neg">${money(st.remaining)}</b></div>
         <div><small>Next due</small><b>${nextTxt}</b></div>
       </div>
-      <small>Cash price ${money(st.principal)} · Total cost ${money(st.total)} · ${st.interest > 0 ? `<span class="neg">Interest ${money(st.interest)} (${st.addOnRate.toFixed(2)}%/mo add-on)</span>` : '<span class="pos">0% interest ✅</span>'}</small>
       <div class="row-actions">
         ${st.done ? '' : `<button class="btn sm ${st.behind ? 'danger' : 'primary'}" data-action="payInst" data-id="${it.id}">${st.behind ? `Catch up (${st.behind})` : 'Pay this month'}</button>`}
         <button class="icon-btn" data-action="editInst" data-id="${it.id}" aria-label="Edit installment ${esc(it.name)}" title="Edit">${icon('edit')}</button><button class="icon-btn" data-action="delInst" data-id="${it.id}" aria-label="Delete installment ${esc(it.name)}" title="Delete">${icon('trash')}</button>
-      </div></div>`;
+      </div>
+      <details class="view-details"><summary>Cost details</summary><small>Cash price ${money(st.principal)} · Total cost ${money(st.total)} · ${st.interest > 0 ? `<span class="neg">Interest ${money(st.interest)} (${st.addOnRate.toFixed(2)}%/mo add-on)</span>` : '<span class="pos">0% interest</span>'}</small></details></div>`;
   }
 
   function gantt(list) {
@@ -447,9 +481,12 @@ const Views = (() => {
     const t = new Date(), dim = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
     const tx = lw + (Installments.monthsBetween(from, nowYm()) + (t.getDate() - 1) / dim) * cw;
     if (tx >= lw && tx <= w) g += `<line x1="${tx}" y1="${top - 6}" x2="${tx}" y2="${h}" stroke="var(--bad)" stroke-width="2" stroke-dasharray="4 3"/><text x="${tx}" y="${H - 3}" text-anchor="middle" font-size="10" font-weight="700" style="fill:var(--bad)">Today</text>`;
-    const rows = list.map(({ it, st }) => `<tr><th scope="row">${esc(it.name)}</th><td>${esc(monthName(it.start))}</td><td>${esc(monthName(st.endYm))}</td><td>${st.paid} / ${st.terms}</td><td>${st.behind}</td></tr>`).join('');
+    const records = list.map(({ it, st }) => [it.name, [
+      ['Starts', esc(monthName(it.start))], ['Ends', esc(monthName(st.endYm))],
+      ['Terms paid', `${st.paid} / ${st.terms}`], ['Late terms', st.behind],
+    ]]);
     return `<div class="chart-scroll timeline-chart"><svg aria-hidden="true" viewBox="0 0 ${w + 40} ${H}" width="100%">${g}</svg></div><small class="chart-scroll-hint">Scroll to see the full chart</small>
-      <details class="chart-data"><summary>View timeline data</summary><div class="table-wrap"><table><thead><tr><th scope="col">Installment</th><th scope="col">Starts</th><th scope="col">Ends</th><th scope="col">Paid / total terms</th><th scope="col">Late terms</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+      ${UI.recordDisclosure('View timeline data', records)}`;
   }
 
   function installments(ym, ui) {
@@ -471,18 +508,18 @@ const Views = (() => {
       <div class="card" style="display:flex;gap:14px;align-items:center">${UI.ring(pct(paidAmt, total), 84, '', '#f43f5e')}<div class="stat"><div class="label">Overall progress</div><div style="font-weight:700">${money(paidAmt)}</div><small>of ${money(total)} paid</small></div></div>
       <div class="card stat"><div class="label">Installment-free by</div><div class="value">${lastEnd ? esc(monthName(lastEnd)) : '🎉 Now'}</div><small>Total interest across plans: ${money(interest)}</small></div>
     </div>
-    ${late.length ? `<div class="tip" style="margin-top:16px;background:var(--bad-50)">⚠️ <div><b>${late.length} installment(s) behind schedule:</b> ${late.map((x) => `${esc(x.it.name)} (${x.st.behind} term)`).join(', ')}. Pay these first to avoid late fees and credit-score damage.</div></div>` : ''}
+    ${late.length ? `<div class="tip installment-alert" style="margin-top:16px;background:var(--bad-50)">⚠️ <div><b>${late.length} installment(s) behind schedule:</b> ${late.map((x) => `${esc(x.it.name)} (${x.st.behind} term)`).join(', ')}. Pay these first to avoid late fees and credit-score damage.</div></div>` : ''}
     <div class="toolbar" style="margin-top:16px"><button class="btn primary sm" data-action="addInst">＋ Add installment</button><div class="tabs">${[['active', `Active (${active.length})`], ['timeline', 'Timeline'], ['done', `Completed (${done.length})`]].map(([k, l]) => `<button class="tab ${tab === k ? 'active' : ''}" data-action="tab" data-key="instTab" data-id="${k}">${l}</button>`).join('')}</div>
       <span style="flex:1"></span><div class="seg-legend"><span><i style="background:linear-gradient(90deg,#f43f5e,#8b5cf6,#0ea5e9)"></i>Paid</span><span><i style="background:var(--warn)"></i>Next due</span><span><i style="background:var(--bad)"></i>Late</span><span><i style="background:var(--line)"></i>Upcoming</span></div></div>`;
 
     let body = '';
     if (tab === 'active') {
-      body = active.length ? `<div class="grid g2">${active.sort((a, b) => b.st.behind - a.st.behind || a.st.left - b.st.left).map(instCard).join('')}</div>` : '<div class="card empty"><div style="font-size:34px">📦</div>No active installments. Bought a gadget or appliance on installment? Click “＋ Add installment”.</div>';
+      body = active.length ? `<div class="grid g2">${active.sort((a, b) => b.st.behind - a.st.behind || a.st.left - b.st.left).map(instCard).join('')}</div>` : '<div class="card empty">No active installments.</div>';
       if (active.length) body += `<div class="grid g2" style="margin-top:16px">
-        <div class="card"><h3>Monthly commitment · next 12 months</h3><p class="muted">Watch your monthly payments shrink as each plan finishes.</p>${UI.stacked(fc.map((m) => monthShort(m.ym)), series)}</div>
-        <div class="card"><h3>🔓 Money freed up</h3><p class="muted">When each plan ends, its monthly payment goes back to you — put it on debt or savings.</p>
+        <div class="card"><h3>Payments · next 12 months</h3>${UI.stacked(fc.map((m) => monthShort(m.ym)), series)}</div>
+        <div class="card"><h3>Payments ending</h3>
           <div class="list">${freed.map(({ it, st, color }) => `<div class="item"><div class="ico" style="background:${color}22">${esc(it.icon || '📦')}</div><div class="grow"><div class="title">${esc(it.name)}</div><small>Last payment ${esc(monthName(st.endYm))} · ${st.left} to go</small></div><b class="pos">+${money(st.monthly)}/mo</b></div>`).join('')}</div>
-          <div class="callout" style="margin-top:10px">💡 Redirecting ${money(monthly)} into your debt plan after these finish could make you debt-free much sooner. Try it in the <a href="#/debts">Simulator</a>.</div></div></div>`;
+          <details class="view-details"><summary>Details</summary><p class="muted">Explore putting ${money(monthly)}/mo toward debt in the <a href="#/debts">Simulator</a>.</p></details></div></div>`;
     } else if (tab === 'timeline') {
       body = `<div class="card"><h3>Installment timeline</h3><p class="muted">Solid = paid · light = remaining · red = late · dashed line = today</p>${gantt(all)}</div>`;
     } else {
@@ -610,9 +647,14 @@ const Views = (() => {
   }
 
   /* ---------- Settings ---------- */
+  function appearanceChoices(key, label) {
+    return `<fieldset class="appearance-choices"><legend>${label}</legend><div class="appearance-options">
+      ${Object.entries(Store.APPEARANCE[key]).map(([value, name]) => `<button class="btn appearance-choice" type="button" data-${key}-choice="${value}"><span class="appearance-swatch" aria-hidden="true"></span>${name}</button>`).join('')}
+      </div></fieldset>`;
+  }
   function settings() {
     const st = S().settings, gp = Guide.progress();
-    return `<div class="grid g2"><div class="card"><h3 style="margin-bottom:12px">Preferences</h3>
+    return `<div class="grid g2"><div class="card"><h3 style="margin-bottom:12px">Financial preferences</h3>
       <form class="form" id="settingsForm">
         <label class="field">Your name<input name="name" value="${esc(st.name)}"/></label>
         <div class="two"><label class="field">Monthly take-home income<input type="number" name="monthlyIncome" value="${st.monthlyIncome}"/></label><label class="field">Paydays (comma separated)<input name="paydays" value="${esc(st.paydays.join(', '))}"/></label></div>
@@ -621,13 +663,24 @@ const Views = (() => {
         <label class="check"><input type="checkbox" name="rollover" ${st.rollover ? 'checked' : ''}/> Roll over unused category budget to next month</label>
         <div class="row-actions"><button class="btn primary">Save preferences</button></div>
       </form></div>
-      <div class="card"><h3 style="margin-bottom:12px">Setup, data & privacy</h3>
+      <div class="card"><h3>Appearance</h3>
+        <div class="list">
+          <div class="item"><div class="grow">Color mode<br><small id="settingsModeHint"></small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
+          ${appearanceChoices('palette', 'Palette')}
+          ${appearanceChoices('accent', 'Accent')}
+          <div class="item"><div class="grow"><label for="settingsSurfaceStyle">Surface style</label><br><small id="settingsSurfaceHint" role="status"></small></div>
+            <select id="settingsSurfaceStyle" class="appearance-select" aria-describedby="settingsSurfaceHint"><option value="auto">Auto</option><option value="glass">Glass</option><option value="solid">Solid</option></select></div>
+          <div class="item"><label class="check grow"><input id="settingsReduceMotion" type="checkbox"/> Reduce motion</label></div>
+        </div></div>
+      <div class="card"><h3>Account</h3>
         <p style="overflow-wrap:anywhere">Signed in as <b>${esc(Accounts.email)}</b></p>
         <p class="muted">Records sync automatically. PIN, privacy mode, appearance and demo data stay on this device. Signing out keeps a local copy for this account.</p>
         <p role="status" id="syncStatus">${esc(Accounts.status)}</p>
-        <div class="row-actions"><button class="btn sm" data-action="syncNow">Sync now</button><button class="btn sm ghost" data-action="signOut">Sign out</button></div>
+        <div class="row-actions"><button class="btn sm" data-action="syncNow">Sync now</button><button class="btn sm ghost" data-action="signOut">Sign out</button>
+          ${st.onboard.demo ? '' : '<button class="btn sm danger" type="button" data-act="deleteAccount">Delete account</button>'}</div>
+      </div>
+      <div class="card"><h3>Setup, data &amp; privacy</h3>
         <div class="list">
-          <div class="item"><div class="grow">Appearance<br><small>Switch between light and OLED black</small></div><button class="btn sm ghost" id="settingsThemeBtn" type="button"></button></div>
           <div class="item"><div class="grow">Privacy mode<br><small>Hide summary amounts; entry fields remain visible</small></div><button class="btn sm ghost" id="settingsPrivacyBtn" type="button"></button></div>
           <div class="item"><div class="grow">${icon('guide')} Setup guide <br><small>${gp.done}/${gp.total} steps done</small></div><button class="btn sm primary" data-action="restartGuide">${Guide.isActive() ? 'Open guide' : 'Restart guide'}</button></div>
           <div class="item"><div class="grow">Backup all data (JSON)</div><button class="btn sm" data-action="exportJson">Export</button></div>

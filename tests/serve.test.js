@@ -1,11 +1,34 @@
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+
+test('build config accepts a complete public project pair but not a partial override', () => {
+  const env = { ...process.env, PESOPATH_SUPABASE_URL: 'https://peso-test.invalid', PESOPATH_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture' };
+  const validate = () => spawnSync(process.execPath, ['js/config.js'], { env, encoding: 'utf8' });
+  assert.equal(validate().status, 0);
+  delete env.PESOPATH_SUPABASE_PUBLISHABLE_KEY;
+  assert.equal(validate().status, 1);
+});
+
+test('preview does not signal VS Code readiness when another app owns the port', async (t) => {
+  const otherApp = net.createServer().listen(0);
+  t.after(() => otherApp.close());
+  await once(otherApp, 'listening');
+  const { port } = otherApp.address();
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve.js')], {
+    env: { ...process.env, PORT: String(port) },
+    encoding: 'utf8',
+    timeout: 3000,
+  });
+  assert.doesNotMatch(result.stdout, /PesoPath server ready/);
+  assert.match(result.stdout, /PesoPath-ERROR: .*EADDRINUSE/);
+  assert.equal(result.status, 1);
+});
 
 test('account preview uses loopback and simulated accounts without publishing test files', { timeout: 10000 }, async (t) => {
   const server = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve.js'), '--preview'], {

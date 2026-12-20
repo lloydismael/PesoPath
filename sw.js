@@ -1,9 +1,9 @@
 /* PesoPath — service worker (offline app shell) */
 const VERSION = '1.3.0';
 const CACHE = `pesopath-${VERSION}`;
-
+const root = new URL('./', self.location.href).href;
+const index = new URL('./index.html', root).href;
 const SHELL = [
-  './',
   './index.html',
   // Keep these asset versions in sync with index.html.
   ...['./css/styles.css', './css/express.css', './js/express-art.js', './css/account.css', './js/config.js', './js/supabase.js',
@@ -15,13 +15,18 @@ const SHELL = [
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon-180.png',
 ];
+const assets = new Set(SHELL.map((path) => new URL(path, root).href));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(SHELL.map((path) => new Request(new URL(path, root), {
+        credentials: 'omit', redirect: 'error', cache: 'reload',
+      }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -37,35 +42,17 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.includes('/downloads/') ||
-      url.searchParams.has('code') || url.searchParams.has('error')) return;
-
-  // Navigations: try the network so updates land, fall back to the cached shell offline.
+  if (request.method !== 'GET' || request.headers?.has('Authorization') || request.headers?.has('apikey')) return;
+  const url = request.url.split('#', 1)[0];
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
-          return response;
-        })
-        .catch(() => caches.open(CACHE).then((cache) => cache.match('./index.html').then((hit) => hit || cache.match('./'))))
-    );
+    if (url !== root && url !== index) return;
+    event.respondWith(fetch(request).catch(async (error) => {
+      const cached = await (await caches.open(CACHE)).match(index);
+      if (cached) return cached;
+      throw error;
+    }));
     return;
   }
-
-  // Assets: cache-first, refreshed in the background.
-  event.respondWith(
-    caches.open(CACHE).then((cache) => cache.match(request).then((hit) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response && response.ok) cache.put(request, response.clone());
-          return response;
-        })
-        .catch(() => hit);
-      return hit || network;
-    }))
-  );
+  if (!assets.has(url)) return;
+  event.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(request)) || fetch(request)));
 });

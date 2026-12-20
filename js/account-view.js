@@ -62,6 +62,30 @@ const AccountView = (() => {
             <p class="account-note">Your records will sync across devices when you’re online.</p>`,
         };
       }
+      case 'reauth':
+        return {
+          title: 'Verify your account',
+          intro: `Sign in again as ${email} to continue. Nothing will be deleted until you confirm.`,
+          controls: `${social(true)}<form method="post">
+            <label for="accountPassword">Current password</label>
+            <input id="accountPassword" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit" data-account-action="submit-reauth" class="account-button account-primary">Verify password</button>
+          </form>${button('cancel-delete', 'Cancel')}`,
+        };
+      case 'delete':
+        return {
+          title: 'Permanently delete account?',
+          intro: `This will delete ${email}, all its cloud records and its data on this device. This cannot be undone.`,
+          controls: button('cancel-delete', 'Cancel', 'account-primary') + button('confirm-delete', 'Delete account permanently'),
+        };
+      case 'retained':
+        return {
+          title: 'Cloud account deleted',
+          intro: 'Local records changed or could not be removed. They remain on this device. You have been signed out.',
+          controls: button('retry', 'Back to sign in'),
+        };
+      case 'delete-error':
+        return { title: 'Account deletion paused', controls: button('cancel-delete', 'Back to PesoPath') };
       case 'reset':
         return {
           title: 'Reset your password', intro: 'Enter your email and we’ll send a link to reset your password.',

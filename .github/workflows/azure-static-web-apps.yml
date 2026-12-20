@@ -22,6 +22,10 @@ on:
       - '.github/workflows/ios-build.yml'
       - '.github/workflows/azure-static-web-apps.yml'
 
+env:
+  PESOPATH_SUPABASE_URL: ${{ vars.PESOPATH_SUPABASE_URL }}
+  PESOPATH_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PESOPATH_SUPABASE_PUBLISHABLE_KEY }}
+
 permissions:
   contents: read
 
