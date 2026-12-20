@@ -6,11 +6,12 @@ const SHELL = [
   './',
   './index.html',
   // Keep these asset versions in sync with index.html.
-  ...['./css/styles.css', './css/account.css', './js/config.js', './js/supabase.js',
+  ...['./css/styles.css', './css/express.css', './js/express-art.js', './css/account.css', './js/config.js', './js/supabase.js',
     './js/installments.js', './js/store.js', './js/debt.js', './js/ui.js', './js/views.js',
     './js/guide.js', './js/app.js', './js/mobile-download.js', './js/merge.js', './js/workspace.js',
     './js/session-vault.js', './js/native-auth.js', './js/account-view.js', './js/accounts.js',
   ].map((path) => `${path}?v=${VERSION}`),
+  './icons/peso.svg',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

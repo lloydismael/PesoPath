@@ -9,8 +9,8 @@
 
   <!-- Installable app (PWA) -->
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#f4f7f5" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>" />
+  <meta name="theme-color" content="#f7f4e9" />
+  <link rel="icon" href="icons/peso.svg" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -26,24 +26,26 @@
   </script>
   <link rel="stylesheet" href="css/styles.css?v=1.3.0" />
   <link rel="stylesheet" href="css/account.css?v=1.3.0" />
+  <link rel="stylesheet" href="css/express.css?v=1.3.0" />
 </head>
 <body>
   <main id="accountGate">Loading PesoPath…</main>
   <div id="financeApp" hidden>
   <div class="app">
     <aside class="sidebar">
-      <div class="brand"><span class="logo">🌿</span><div><b>PesoPath</b><small>Plan today. Debt-free tomorrow.</small></div></div>
-      <nav id="nav"></nav>
+      <a class="brand" href="#/dashboard"><img src="icons/peso.svg" width="34" height="34" alt=""><b>PesoPath</b></a>
+      <nav id="nav" aria-label="Main navigation"></nav>
       <div class="sidebar-foot">
-        <button class="btn ghost sm" id="privacyBtn" title="Hide amounts">🙈 Privacy</button>
-        <button class="btn ghost sm" id="themeBtn" title="Toggle theme">🌙 Theme</button>
+        <button class="btn ghost sm" id="privacyBtn" title="Hide amounts">Hide</button>
+        <button class="btn ghost sm" id="themeBtn" title="Toggle theme">Theme</button>
       </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <div>
-          <h1 id="pageTitle">Dashboard</h1>
+          <a class="brand compact-brand" href="#/dashboard"><img src="icons/peso.svg" width="30" height="30" alt=""><b>PesoPath</b></a>
+          <h1 id="pageTitle">Home</h1>
           <p class="muted" id="pageSub"></p>
         </div>
         <div class="topbar-actions">
@@ -56,7 +58,7 @@
             </button>
             <button class="icon-btn" id="nextMonth" type="button" aria-label="Next month">›</button>
           </div>
-          <button class="btn primary" id="quickAdd">＋ Add Transaction</button>
+          <button class="btn primary" id="quickAdd" aria-label="Add transaction"><span aria-hidden="true">＋</span><span> Add transaction</span></button>
         </div>
         <div class="ios-display-controls" role="group" aria-label="Display settings">
           <button class="icon-btn" id="iosPrivacyBtn" type="button">Hide</button>
@@ -99,6 +101,7 @@
   <script src="js/store.js?v=1.3.0"></script>
   <script src="js/debt.js?v=1.3.0"></script>
   <script src="js/ui.js?v=1.3.0"></script>
+  <script src="js/express-art.js?v=1.3.0"></script>
   <script src="js/views.js?v=1.3.0"></script>
   <script src="js/guide.js?v=1.3.0"></script>
   <script src="js/app.js?v=1.3.0"></script>

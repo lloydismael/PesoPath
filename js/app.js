@@ -7,26 +7,20 @@ function startPesoPath() {
   const pageMotion = window.matchMedia('(prefers-reduced-motion: no-preference)');
 
   const ROUTES = {
-    dashboard: ['🏠', 'Dashboard', 'Your money at a glance'],
-    transactions: ['🧾', 'Transactions', 'Track every peso in and out'],
-    budget: ['🎯', 'Budget', 'Give every peso a job'],
-    debts: ['💳', 'Debts', 'Your path to debt freedom'],
-    installments: ['📦', 'Installments', 'Track every hulugan until it’s fully paid'],
-    goals: ['🐷', 'Goals', 'Emergency fund, sinking funds & wishlist'],
-    bills: ['📅', 'Bills', 'Due dates & subscriptions'],
-    reports: ['📊', 'Reports', 'Insights, trends & forecast'],
-    accounts: ['🏦', 'Accounts', 'Banks, e-wallets, cash & categories'],
-    settings: ['⚙️', 'Settings', 'Preferences, backup & privacy'],
-    more: ['☰', 'More', ''],
+    dashboard: ['home', 'Home', ''],
+    accounts: ['wallets', 'Wallets', 'Accounts & categories'],
+    transactions: ['activity', 'Activity', 'Income, expenses & transfers'],
+    payments: ['payments', 'Payments', 'Debts, installments & bills'],
+    debts: ['debts', 'Debts', 'Balances & payoff plans'],
+    installments: ['installments', 'Installments', 'Term schedules & forecasts'],
+    bills: ['calendar', 'Bills', 'Due dates & subscriptions'],
+    budget: ['budget', 'Budget', 'Monthly allocations'],
+    goals: ['goals', 'Goals', 'Emergency fund, savings & wishlist'],
+    reports: ['reports', 'Reports', 'Insights, trends & forecast'],
+    settings: ['settings', 'Settings', 'Preferences, backup & privacy'],
+    more: ['more', 'More', ''],
   };
-  const BOTTOM = ['dashboard', 'transactions', 'debts', 'installments', 'more'];
-  const IOS_ICONS = {
-    dashboard: '<path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-6h5v6"/>',
-    transactions: '<path d="M5 4h14v16l-2.5-1.5L14 20l-2-1.5L9.5 20 7 18.5 5 20V4ZM8 8h8M8 12h8"/>',
-    debts: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>',
-    installments: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M8 14h3M8 17h3"/>',
-    more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
-  };
+  const BOTTOM = ['dashboard', 'accounts', 'transactions', 'payments', 'more'];
   const EYE_ICON = '<path d="M2 12c2-4 5.5-7 10-7s8 3 10 7c-2 4-5.5 7-10 7s-8-3-10-7Z"/><circle cx="12" cy="12" r="3"/>';
   const DISPLAY_ICONS = {
     show: EYE_ICON,
@@ -43,17 +37,19 @@ function startPesoPath() {
     const { theme, privacy } = S().settings;
     document.documentElement.dataset.theme = theme;
     document.body.classList.toggle('privacy', !!privacy);
-    $('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#f4f7f5';
-    [['privacyBtn', privacy ? '👁 Show' : '🙈 Privacy'], ['iosPrivacyBtn', privacy ? 'Show' : 'Hide'], ['settingsPrivacyBtn', privacy ? 'Show' : 'Hide']].forEach(([id, text]) => {
+    $('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#f7f4e9';
+    ['privacyBtn', 'iosPrivacyBtn', 'settingsPrivacyBtn'].forEach(id => {
       const button = $('#' + id); if (!button) return;
-      if (id === 'iosPrivacyBtn') button.innerHTML = displayIcon(privacy ? 'show' : 'hide'); else button.textContent = text;
+      button.innerHTML = displayIcon(privacy ? 'show' : 'hide');
+      if (id !== 'iosPrivacyBtn') button.append(privacy ? ' Show' : ' Hide');
       button.title = privacy ? 'Show amounts' : 'Hide amounts';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', String(!!privacy));
     });
-    [['themeBtn', theme === 'dark' ? '☀️ Light' : '🌙 Dark'], ['iosThemeBtn', theme === 'dark' ? 'Light' : 'Dark'], ['settingsThemeBtn', theme === 'dark' ? 'Light' : 'Dark']].forEach(([id, text]) => {
+    ['themeBtn', 'iosThemeBtn', 'settingsThemeBtn'].forEach(id => {
       const button = $('#' + id); if (!button) return;
-      if (id === 'iosThemeBtn') button.innerHTML = displayIcon(theme === 'dark' ? 'light' : 'dark'); else button.textContent = text;
+      button.innerHTML = displayIcon(theme === 'dark' ? 'light' : 'dark');
+      if (id !== 'iosThemeBtn') button.append(theme === 'dark' ? ' Light' : ' Dark');
       button.title = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', String(theme === 'dark'));
@@ -73,12 +69,15 @@ function startPesoPath() {
     const ios = document.documentElement.classList.contains('ios-app');
     syncDisplaySettings();
     const lateCount = s.installments.filter((it) => Installments.stats(it).behind > 0).length;
-    $('#nav').innerHTML = Object.entries(ROUTES).filter(([k]) => k !== 'more').map(([k, [i, l]]) => `<a class="nav-link ${k === r ? 'active' : ''}" href="#/${k}"${k === r ? ' aria-current="page"' : ''}><span>${i}</span>${l}${k === 'installments' && lateCount ? ` <span class="badge bad" style="margin-left:auto">${lateCount}</span>` : ''}</a>`).join('');
-    $('#bottomNav').innerHTML = BOTTOM.map((k) => {
-      const active = k === r || (k === 'more' && !BOTTOM.includes(r));
-      const icon = ios ? `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IOS_ICONS[k]}</svg>` : `<span>${ROUTES[k][0]}</span>`;
-      return `<a class="${active ? 'active' : ''}" href="#/${k}"${active ? ' aria-current="page"' : ''}>${icon}${k === 'dashboard' ? 'Home' : ROUTES[k][1]}</a>`;
-    }).join('');
+    const tab = BOTTOM.includes(r) ? r : ['debts', 'installments', 'bills'].includes(r) ? 'payments' : 'more';
+    function link(key, current) {
+      const [symbol, label] = ROUTES[key];
+      const late = key === 'installments' && lateCount ? `<span class="badge bad">${lateCount}</span>` : '';
+      return `<a class="nav-link${current ? ' active' : ''}" href="#/${key}"${current ? ' aria-current="page"' : ''}>${ExpressArt.icon(symbol)}${label}${late}</a>`;
+    }
+    $('#nav').innerHTML = Object.keys(ROUTES).map(k => link(k, k === r)).join('');
+    $('#bottomNav').innerHTML = BOTTOM.map(k => link(k, k === tab)).join('');
+    $('.main').classList.toggle('home', r === 'dashboard');
     $('#pageTitle').textContent = ROUTES[r][1];
     $('#pageSub').textContent = ROUTES[r][2];
     syncMonth();
@@ -180,7 +179,7 @@ function startPesoPath() {
     syncNow: () => Accounts.sync(),
     startOwn: () => confirm('Discard demo changes and return to your own records?', () => { Store.leaveDemo(); location.hash = '#/dashboard'; render(); if (S().settings.onboard.welcome) Guide.welcome(); }, 'Leave demo'),
 
-    addTx: () => txForm(null),
+    addTx: (id, el) => txForm({ type: el?.dataset.type || 'expense', categoryId: id, date: selectedDate(), amount: '', note: '' }),
     editTx: (id) => txForm(S().transactions.find((t) => t.id === id)),
     delTx: (id) => confirm('Delete this transaction?', () => { Store.remove('transactions', id); refresh('Transaction deleted'); }),
 
@@ -204,7 +203,11 @@ function startPesoPath() {
 
     addDebt: () => debtForm(), editDebt: (id) => debtForm(S().debts.find((d) => d.id === id)),
     delDebt: (id) => confirm('Delete this debt?', () => { Store.remove('debts', id); refresh('Debt deleted'); }),
-    payDebt: (id) => { if (needAccount()) return; const d = S().debts.find((x) => x.id === id); form({ title: `Pay ${d.name}`, submitLabel: 'Record payment', fields: [{ name: 'amount', label: `Amount (balance ${UI.moneyText(d.balance)})`, type: 'number', value: d.minPayment, required: true, min: 1 }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts() }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
+    payDebt: (id, el) => {
+      if (needAccount()) return;
+      const d = S().debts.find(x => x.id === id), ym = el?.dataset.ym || Store.monthKey(Store.todayISO());
+      const amount = Views.debtDue(d, ym) || Math.min(d.balance, d.minPayment);
+      form({ title: `Pay ${d.name}`, submitLabel: 'Record payment', fields: [{ name: 'amount', label: `Amount (balance ${UI.moneyText(d.balance)})`, type: 'number', value: amount, required: true, min: 0.01 }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts() }, { name: 'date', label: 'Date', type: 'date', value: selectedDate(ym), required: true }],
       onSubmit: (v) => { Store.payDebt(id, v.amount, v.acc, v.date); const left = S().debts.find((x) => x.id === id).balance; refresh(left <= 0 ? `🎉 ${d.name} is PAID OFF!` : 'Payment recorded'); } }); },
     payDebtPick: () => { const act = S().debts.filter((d) => d.balance > 0); if (!act.length) return S().debts.length ? toast('No active debts 🎉') : Guide.start('debts'); A.payDebt(DebtEngine.order(act, S().settings.strategy, S().settings.customOrder)[0].id); },
     setStrategy: (_, el) => { S().settings.strategy = el.value; Guide.markDone('strategy'); Store.save(); refresh(`Strategy set to ${el.value}`); },
@@ -213,16 +216,17 @@ function startPesoPath() {
 
     addInst: () => instForm(), editInst: (id) => instForm(S().installments.find((x) => x.id === id)),
     delInst: (id) => confirm('Delete this installment? (Past payment transactions are kept.)', () => { S().transactions.forEach((t) => { if (t.installmentId === id) delete t.installmentId; }); Store.remove('installments', id); refresh('Installment deleted'); }),
-    payInst: (id) => {
+    payInst: (id, el) => {
       if (needAccount()) return;
-      const it = S().installments.find((x) => x.id === id), st = Installments.stats(it);
+      const it = S().installments.find((x) => x.id === id), ym = el?.dataset.ym;
+      const st = ym ? Views.installmentAtMonthEnd(it, ym) : Installments.stats(it);
       if (st.done) return toast('Already fully paid 🎉');
       const opts = [[1, `1 term (${st.paid + 1}/${st.terms})`]];
-      if (st.behind > 1) opts.push([st.behind, `Catch up: ${st.behind} late terms`]);
+      if (st.behind > 1 && st.behind < st.left) opts.push([st.behind, `${st.behind} terms due`]);
       if (st.left > 1) opts.push([st.left, `Pay off all ${st.left} remaining terms`]);
       form({ title: `Pay ${it.icon || ''} ${it.name}`, submitLabel: 'Record payment',
-        intro: st.behind ? `<div class="tip" style="margin-bottom:12px;background:var(--bad-50)">⚠️ ${st.behind} term(s) overdue. Paying now stops further late fees.</div>` : '',
-        fields: [{ name: 'count', label: 'How many terms?', type: 'select', options: opts, value: st.behind > 1 ? st.behind : 1 }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts(), value: it.accountId }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
+        intro: st.behind ? `<div class="tip" style="margin-bottom:12px">${st.behind} term(s) due ${ym ? `through ${UI.monthName(ym)}` : 'as of today'}.</div>` : '',
+        fields: [{ name: 'count', label: 'How many terms?', type: 'select', options: opts, value: Math.max(1, st.behind) }, { name: 'acc', label: 'Pay from', type: 'select', options: accOpts(), value: it.accountId }, { name: 'date', label: 'Date', type: 'date', value: ym ? selectedDate(ym) : Store.todayISO(), required: true }],
         onChange: (v) => { const n = +v.count; const after = Math.min(st.terms, st.paid + n); return `<div class="callout">Amount: <b>${UI.money(n * st.monthly)}</b><div style="margin:8px 0">${UI.progress(UI.pct(after, st.terms))}</div><small>After this: ${after}/${st.terms} paid (${UI.pct(after, st.terms)}%) · ${UI.money((st.terms - after) * st.monthly)} remaining</small></div>`; },
         onSubmit: (v) => { Store.payInstallment(id, +v.count, v.acc, v.date); const ns = Installments.stats(S().installments.find((x) => x.id === id)); refresh(ns.done ? `🎉 ${it.name} is FULLY PAID!` : `Paid · ${ns.paid}/${ns.terms} done`); } });
     },
@@ -239,7 +243,7 @@ function startPesoPath() {
 
     addAccount: () => accountForm(), editAccount: (id) => accountForm(Store.acct(id)),
     delAccount: (id) => { if (S().transactions.some((t) => t.accountId === id || t.toAccountId === id)) return toast('Account has transactions – delete those first'); confirm('Delete this account?', () => { Store.remove('accounts', id); refresh(); }); },
-    transfer: (id) => { if (S().accounts.length < 2) return toast('Add a second account to transfer between them'); form({ title: 'Transfer between accounts', fields: [{ name: 'from', label: 'From', type: 'select', options: accOpts(), value: id }, { name: 'to', label: 'To', type: 'select', options: accOpts(), value: S().accounts.find((a) => a.id !== id).id }, { name: 'amount', label: 'Amount', type: 'number', required: true, min: 1 }, { name: 'date', label: 'Date', type: 'date', value: Store.todayISO() }],
+    transfer: (id) => { if (S().accounts.length < 2) return toast('Add a second account to transfer between them'); form({ title: 'Transfer between accounts', fields: [{ name: 'from', label: 'From', type: 'select', options: accOpts(), value: id }, { name: 'to', label: 'To', type: 'select', options: accOpts(), value: S().accounts.find((a) => a.id !== id).id }, { name: 'amount', label: 'Amount', type: 'number', required: true, min: 0.01 }, { name: 'date', label: 'Date', type: 'date', value: selectedDate(), required: true }],
       onSubmit: (v) => { if (v.from === v.to) { toast('Pick two different accounts'); return false; } Store.upsert('transactions', { type: 'transfer', amount: v.amount, accountId: v.from, toAccountId: v.to, categoryId: null, date: v.date, note: 'Transfer' }); refresh('Transfer saved'); } }); },
 
     exportCsv: () => {
@@ -297,6 +301,10 @@ function startPesoPath() {
         refresh(`Nice to meet you${st.name ? ', ' + st.name : ''}! 👋`);
       } });
   }
+  function selectedDate(ym = ui.ym) {
+    return Store.dateIn(ym, Number(Store.todayISO().slice(8)));
+  }
+
   function txForm(t) {
     if (needAccount()) return;
     const isEdit = !!(t && t.id);
@@ -306,7 +314,7 @@ function startPesoPath() {
       title: isEdit ? 'Edit transaction' : 'Add transaction',
       fields: [
         { name: 'type', label: 'Type', type: 'select', options: [['expense', '➖ Expense'], ['income', '➕ Income'], ['transfer', '🔁 Transfer']], value: type },
-        { name: 'amount', label: 'Amount', type: 'number', value: t ? t.amount : '', required: true, min: 0.01, half: true, placeholder: !t && s.monthlyIncome && !s.privacy ? `e.g. ${Math.round(s.monthlyIncome / Math.max(1, s.paydays.length))}` : '' },
+        { name: 'amount', label: 'Amount', type: 'number', value: t ? t.amount : '', required: true, min: 0.01, half: true, placeholder: !isEdit && s.monthlyIncome && !s.privacy ? `e.g. ${Math.round(s.monthlyIncome / Math.max(1, s.paydays.length))}` : '' },
         { name: 'date', label: 'Date', type: 'date', value: t ? t.date : Store.todayISO(), required: true, half: true },
         { name: 'categoryId', label: 'Category', type: 'select', options: catOpts('expense'), value: t && t.categoryId, show: (v) => v.type === 'expense' },
         { name: 'incomeCat', label: 'Income source', type: 'select', options: catOpts('income'), value: t && t.categoryId, show: (v) => v.type === 'income' },
