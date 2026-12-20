@@ -8,7 +8,8 @@ const UI = (() => {
     if (amountsHidden()) return '<span class="amt" aria-label="Amount hidden">Hidden</span>';
     const cur = Store.get().settings.currency || '₱';
     const v = Number(n) || 0;
-    const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: 0, maximumFractionDigits: opts.dec ?? 0 });
+    const cents = Math.round(Math.abs(v) * 100) % 100;
+    const s = Math.abs(v).toLocaleString('en-PH', { minimumFractionDigits: cents && opts.dec === undefined ? 2 : 0, maximumFractionDigits: opts.dec ?? 2 });
     return `<span class="amt">${v < 0 ? '−' : ''}${esc(cur)} ${s}</span>`;
   }
   function moneyText(n) { if (amountsHidden()) return 'Hidden'; const cur = Store.get().settings.currency || '₱'; const v = Number(n) || 0; return `${v < 0 ? '−' : ''}${cur} ${Math.abs(v).toLocaleString('en-PH', { maximumFractionDigits: 0 })}`; }

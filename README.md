@@ -199,7 +199,7 @@ On first launch, a **welcome screen** asks: *Set up my own money* (recommended) 
 - **Locks:** steps unlock in order (for example, you can't record income before adding an account). Trying to skip ahead takes you to the step you need first.
 - **Auto-advance:** each finished step is detected automatically, and a card offers *Next: … Continue →*.
 - **Progress:**
-  - On the dashboard: a setup hero card plus the full checklist.
+  - On Home: a setup card plus the full checklist.
   - A floating **Setup guide · x/N** button opens a checklist drawer.
 - **Finish screen:** shows your daily, payday and weekly routine.
 - **Restart anytime:** go to **Settings → Restart guide**.
@@ -210,8 +210,15 @@ On first launch, a **welcome screen** asks: *Set up my own money* (recommended) 
 - **Bill categories:** guessed from the name (Rent → Housing, Meralco/PLDT → Utilities, Netflix → Subscriptions).
 - **Empty pages:** each one has a clear call-to-action instead of showing zeros.
 
-## Other modules
-Dashboard · Transactions · Budget (category / 50-30-20 / envelope / paycheck) · Debts (Avalanche, Snowball, simulator, priority roadmap) · Installments (term-by-term bars, timeline, 12-month forecast) · Goals · Bills calendar · Reports · Privacy mode, dark mode, PIN lock, JSON/CSV backup.
+## Peso Express navigation
+
+- **Home** — The train follows the calendar, not spending. Past months end at the last stop; future months start at the first. The ticket subtracts all expenses from category budgets plus enabled rollover. Income and transfers do not use the budget. Tap the ticket to adjust allocations, or use a shortcut to log an expense.
+- **Wallets** — Manage accounts, balances, transfers and categories. Transfers default to the selected month and don’t change the combined balance, which excludes separate savings goals.
+- **Activity** — Log income, expenses and transfers, search the selected month, or import/export CSV. New entries default to the selected month, clamped to its last day.
+- **Payments** — Review unpaid bills, debt minimums less recorded payments, and outstanding installment terms through the selected month. Open Debts for payoff strategies or Installments for the timeline and forecast.
+- **More** — Open Budget (category, 50/30/20, envelope, paycheck), Goals, Reports, setup or Settings (privacy, dark mode, PIN, JSON backup and restore).
+
+Desktop also provides direct sidebar links. Existing bookmarks and local financial records are unchanged.
 
 ## 📁 Structure
 ```
@@ -221,6 +228,8 @@ js/installments.js  # Installment engine
 js/debt.js          # Payoff engine
 js/ui.js            # Forms, modal hooks, SVG charts
 js/views.js         # Pages
+js/express-art.js   # Peso Express icons, train and financial illustrations
+css/express.css     # Responsive Peso Express theme and layouts
 js/app.js           # Router, actions, profile wizard, budget suggestion
 manifest.json       # PWA metadata so the app can be installed on a phone
 sw.js               # Service worker: offline app-shell cache

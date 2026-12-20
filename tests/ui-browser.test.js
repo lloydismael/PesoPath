@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [modal|debt|display|calendar|charts|layout|pwa|downloads]
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [express|modal|debt|display|calendar|charts|layout|pwa|downloads]
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -149,6 +149,116 @@ async function main() {
 
     const tests = [];
     const test = (group, name, run) => tests.push({ group, name, run });
+    test('express', 'Home ticket follows expenses and rollover, not income, transfers or train position', async () => {
+      await navigate('web', 390, 844);
+      const result = await evaluate(`(() => {
+        const s = Store.get(), date = Store.todayISO(), food = Store.catByName('Food');
+        s.budgets = { [food.id]: 100 }; s.settings.rollover = true;
+        s.transactions = [ { type: 'expense', categoryId: food.id, date: Store.shiftMonth(date.slice(0, 7), -1) + '-01', amount: 80 },
+          { type: 'transfer', date, amount: 40 }, { type: 'income', date, amount: 200 } ];
+        PesoPath.render();
+        const amount = () => document.querySelector('.ticket-amount').textContent;
+        const position = () => document.querySelector('.train').getAttribute('transform');
+        const before = amount(), train = position();
+        document.querySelector('[aria-label="Log Food expense"]').click();
+        const fields = document.querySelector('#mform').elements;
+        const prefilled = fields.categoryId.value === food.id && fields.date.value === date && fields.type.value === 'expense';
+        fields.amount.value = '25.50'; document.querySelector('#mform').requestSubmit();
+        const after = amount(), stationary = train === position();
+        s.settings.privacy = true; PesoPath.render();
+        const hidden = amount(), rail = !!document.querySelector('.ticket-rail');
+        s.settings.privacy = false; s.settings.rollover = false; s.budgets[food.id] = 20; PesoPath.render();
+        const over = document.querySelector('.ticket').textContent;
+        s.budgets = {}; PesoPath.render();
+        const setup = !!document.querySelector('.ticket a[href="#/budget"]');
+        document.querySelector('#monthLabel').click(); document.querySelector('#monthPickerYear').value = '2024';
+        document.querySelector('[data-month="2"]').click();
+        return { before, prefilled, after, stationary, hidden, rail, over, setup, journey: document.querySelector('.journey').textContent };
+      })()`);
+      assert.match(result.before, /120$/); assert(result.prefilled && result.stationary);
+      assert.match(result.after, /94\.50$/); assert.equal(result.hidden, 'Hidden'); assert(!result.rail);
+      assert.match(result.over, /Over budget\s*[^\d]*5\.50/i); assert(result.setup);
+      assert.match(result.journey, /Day 29 of 29/);
+    });
+    test('express', 'Activity, Wallets and More separate cash flow, transfers and goal savings', async () => {
+      await navigate('web', 390, 844);
+      await evaluate(`(() => {
+        const s = Store.get(), food = Store.catByName('Food').id;
+        s.accounts = s.accounts.slice(0, 2); s.accounts.forEach(a => a.opening = 100);
+        s.goals = [{ id: 'g', name: 'Trip', saved: 30, target: 90 }];
+        s.settings.rollover = false; s.budgets = { [food]: 10, removed: 100 };
+        document.querySelector('#prevMonth').click();
+        s.transactions = [{ type: 'expense', amount: 15, categoryId: food, accountId: s.accounts[0].id,
+          date: Store.shiftMonth(Store.monthKey(Store.todayISO()), -1) + '-01' }];
+        Guide.start('income');
+      })()`);
+      await wait(250);
+      const entry = await evaluate(`(() => {
+        const income = document.querySelector('.activity-actions [data-type="income"]');
+        const spot = document.querySelector('.spot-hole').getBoundingClientRect();
+        const button = income.getBoundingClientRect(), done = Guide.progress().done;
+        const highlighted = spot.left <= button.left && spot.right >= button.right && spot.top <= button.top && spot.bottom >= button.bottom;
+        income.click();
+        const form = document.querySelector('#mform'), f = form.elements;
+        f.amount.value = '50.25'; const date = f.date.value; form.requestSubmit();
+        const completed = Guide.progress().done > done;
+        document.querySelector('.activity-actions [data-type="transfer"]').click();
+        const transfer = document.querySelector('#mform');
+        transfer.elements.toAccountId.selectedIndex = 1; transfer.elements.amount.value = '10';
+        transfer.requestSubmit();
+        return { date, highlighted, completed, types: Store.get().transactions.map(t => t.type).sort() };
+      })()`);
+      assert(entry.highlighted && entry.completed, 'Income should be highlighted and completed by saving');
+      assert.deepEqual(entry.types, ['expense', 'income', 'transfer']);
+      const passAmount = () => evaluate(`document.querySelector('.pass .amt').textContent`);
+      await route('accounts');
+      assert.match(await passAmount(), /235\.25$/);
+      const wallet = await evaluate(`(() => {
+        document.querySelector('[data-action="transfer"]').click();
+        const form = document.querySelector('#mform');
+        form.elements.amount.value = '0.25'; form.requestSubmit();
+        const saved = Store.get().transactions.find(t => t.type === 'transfer' && t.amount === 0.25);
+        return { date: saved?.date, balance: Store.liquid() };
+      })()`);
+      assert.deepEqual(wallet, { date: entry.date, balance: 235.25 });
+      for (const [name, amount] of [['goals', /30$/], ['reports', /35\.25$/]]) {
+        await route('more');
+        await evaluate(`document.querySelector('.destination[href="#/${name}"]').click()`);
+        await wait(100);
+        assert.match(await passAmount(), amount);
+        assert.equal(await evaluate(`document.querySelector('#bottomNav [aria-current]').textContent.trim()`), 'More');
+      }
+      assert.equal(await evaluate(`[...document.querySelectorAll('.ach.on')].some(a => a.textContent.includes('Stayed under budget'))`), false);
+    });
+    test('express', 'Payments groups routes and reflects partial debt payments, paid terms and bills', async () => {
+      await navigate('android');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#bottomNav a')].map(a => a.textContent.trim())`), ['Home', 'Wallets', 'Activity', 'Payments', 'More']);
+      await route('payments');
+      const totals = await evaluate(`(() => {
+        const s = Store.get(), date = Store.todayISO(), ym = date.slice(0, 7), acc = s.accounts[0].id;
+        s.debts = [{ id: 'd', name: 'Loan', balance: 500, minPayment: 100, dueDay: 31 }];
+        s.installments = [{ id: 'i', name: 'Phone', start: ym, terms: 3, paidTerms: 0, monthly: 50, dueDay: 31 }];
+        s.bills = [{ id: 'b', name: 'Internet', amount: 20, dueDay: 1 }];
+        const due = () => { PesoPath.render(); return document.querySelector('.pass .amt').textContent; };
+        const all = due(); Store.payDebt('d', 25, acc, date); const partial = due();
+        Store.payInstallment('i', 1, acc, date); Store.payBill('b', ym);
+        return [all, partial, due()];
+      })()`);
+      assert.deepEqual(totals.map(v => Number(v.replace(/[^\d.]/g, ''))), [170, 145, 75]);
+      const payment = await evaluate(`(() => {
+        const ym = Store.shiftMonth(Store.monthKey(Store.todayISO()), 2);
+        document.querySelector('#nextMonth').click(); document.querySelector('#nextMonth').click();
+        document.querySelector('.due-row [data-action="payInst"]').click();
+        const { count, date } = document.querySelector('#mform').elements;
+        const result = { terms: count.value, correctMonth: date.value.startsWith(ym) };
+        UI.closeModal(); return result;
+      })()`);
+      assert.deepEqual(payment, { terms: '2', correctMonth: true });
+      for (const name of ['debts', 'installments', 'bills']) {
+        await route(name);
+        assert.equal(await evaluate(`document.querySelector('#bottomNav [aria-current]').textContent.trim()`), 'Payments');
+      }
+    });
     for (const platform of ['ios', 'android', 'web']) {
       test('modal', `${platform}: form scroll stays inside the dialog and restores the page`, async () => {
         const originalY = await openTransaction(platform);
@@ -298,7 +408,7 @@ async function main() {
       test('layout', `${platform}: 320px pages do not overflow`, async () => {
         await navigate(platform);
         const failures = [];
-        for (const name of ['dashboard', 'transactions', 'budget', 'debts', 'installments', 'goals', 'bills', 'reports', 'accounts', 'settings', 'more']) {
+        for (const name of ['dashboard', 'transactions', 'budget', 'payments', 'debts', 'installments', 'goals', 'bills', 'reports', 'accounts', 'settings', 'more']) {
           await route(name);
           const widths = await evaluate(`({ viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth })`);
           if (widths.page > widths.viewport) failures.push(`${name}: ${widths.page}px`);
@@ -779,7 +889,7 @@ async function main() {
       assert(result.current, 'the upgraded application must load');
       assert(!result.legacy, 'the upgraded page must not execute the previous cached UI');
       await evaluate(`PesoPath.Store.reset('demo'); PesoPath.Store.get().settings.privacy = true; PesoPath.Store.save()`);
-      const upgraded = `caches.has('pesopath-1.2.5').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
+      const upgraded = `caches.has('pesopath-1.3.0').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
       for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
       assert(await evaluate(upgraded), 'the new worker must activate');
       offline = true;

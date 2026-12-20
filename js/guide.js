@@ -34,9 +34,9 @@ const Guide = (() => {
       tipTitle: 'Click “＋ Add account”', tipText: 'Start with the account your salary goes into. You can add more later.',
       fields: [['name', 'e.g. “BDO Savings” or “GCash”'], ['type', 'What kind of account it is'], ['opening', 'Its balance right now']] },
     { id: 'income', group: 'must', icon: '💼', title: 'Record your latest income', mins: 1, needs: ['account'],
-      why: 'Log your most recent salary so “Left to spend” and the 50/30/20 check use real numbers.',
-      done: (s) => s.transactions.some((t) => t.type === 'income'), route: 'transactions', target: '#view [data-action="addTx"]',
-      tipTitle: 'Click “＋ Add”', tipText: 'We’ll pre-select “Income” for you.', preset: { type: 'income' },
+      why: 'Log your most recent salary so net cash flow and the 50/30/20 check use real numbers.',
+      done: (s) => s.transactions.some((t) => t.type === 'income'), route: 'transactions', target: '#view [data-action="addTx"][data-type="income"]',
+      tipTitle: 'Select Income', tipText: 'Enter your paycheck amount and account.', preset: { type: 'income' },
       fields: [['type', 'Already set to ➕ Income'], ['amount', 'How much you received'], ['date', 'When you received it'], ['incomeCat', 'Salary or side income'], ['accountId', 'Where the money landed']] },
     { id: 'debts', group: 'debt', icon: '💳', title: 'List your debts', mins: 2, needs: ['profile'], skippable: 'I have no debts 🎉',
       why: 'Credit cards, loans, lending apps, family loans. This unlocks your debt-free date and payoff order.',
@@ -49,7 +49,7 @@ const Guide = (() => {
       tipTitle: 'Click “＋ Add installment”', tipText: 'You can enter how many terms you’ve already paid.',
       fields: [['name', 'What you bought'], ['principal', 'Cash price — used to compute interest'], ['monthly', 'Monthly amortization'], ['terms', 'Total number of months'], ['start', 'Month of your 1st payment'], ['paidTerms', 'How many you’ve paid so far']] },
     { id: 'bills', group: 'debt', icon: '🧾', title: 'Add recurring bills', mins: 1, needs: ['account'], skippable: 'No regular bills',
-      why: 'Rent, Meralco, water, internet, subscriptions — so due dates show on your calendar and dashboard.',
+      why: 'Track rent, utilities and subscriptions on your calendar and in Payments.',
       done: (s) => s.bills.length > 0, route: 'bills', target: '#view [data-action="addBill"]',
       tipTitle: 'Click “＋ Add bill”', tipText: 'Start with rent or your biggest bill.',
       fields: [['name', 'e.g. Rent, Meralco, Netflix'], ['amount', 'Usual monthly amount'], ['dueDay', 'Day of the month it’s due'], ['categoryId', 'Which budget category it belongs to']] },
@@ -270,23 +270,23 @@ const Guide = (() => {
     const s = S();
     UI.openModal('🎉 You’re all set!', `<div class="welcome"><div class="big">🎉</div><h2>Setup complete</h2><p class="muted">PesoPath now knows your money. Here’s your routine:</p></div>
       <ol class="steps" style="margin-top:10px">
-        <li><span class="dot">1</span><div><b>Every day:</b> add expenses with “＋ Add Transaction”.</div></li>
-        <li><span class="dot">2</span><div><b>Every payday:</b> log income, pay bills, installments and debt minimums from the dashboard.</div></li>
+        <li><span class="dot">1</span><div><b>Every day:</b> use “Log expense” on Home.</div></li>
+        <li><span class="dot">2</span><div><b>Every payday:</b> log income in Activity and check what’s due in Payments.</div></li>
         <li><span class="dot">3</span><div><b>Every week:</b> check Reports → leak detector and cash-flow forecast.</div></li>
-        <li><span class="dot">4</span><div><b>Follow “Your next best step”</b> on the dashboard to get debt-free.</div></li></ol>
+        <li><span class="dot">4</span><div><b>Follow “Your next best step”</b> on Home to get debt-free.</div></li></ol>
       <div class="callout" style="margin:12px 0">${s.accounts.length} account(s) · ${s.debts.length} debt(s) · ${s.installments.length} installment(s) · ${s.bills.length} bill(s)</div>
-      <div class="row-actions"><button class="btn primary" id="finishOk">Go to my dashboard</button></div>`, (b) => {
+      <div class="row-actions"><button class="btn primary" id="finishOk">Go to Home</button></div>`, (b) => {
       b.querySelector('#finishOk').onclick = () => { UI.closeModal(); location.hash = '#/dashboard'; ctx.render(); };
     });
   }
 
   /* ---------- Welcome (first launch) ---------- */
   function welcome() {
-    UI.openModal('Welcome to PesoPath', `<div class="welcome"><div class="big">🌿</div><h2>Plan today. Be debt-free tomorrow.</h2>
-      <p class="muted">Track spending, build a budget, and get a clear plan for which debts to pay first.</p></div>
+    UI.openModal('Welcome to PesoPath', `<div class="welcome">${ExpressArt.landscape(0)}<h2>See what’s left to spend.</h2>
+      <p class="muted">The train tracks the month. Your ticket tracks the budget.</p></div>
       <div class="choice">
-        <button class="rec" data-w="own"><span class="e">🚀</span><div><b>Set up my own money <span class="badge ok">Recommended</span></b><small>A step-by-step guide shows you exactly what to click. About 5–8 minutes.</small></div></button>
-        <button data-w="demo"><span class="e">👀</span><div><b>Explore with demo data first</b><small>See how everything works with sample numbers. Start your own setup anytime.</small></div></button>
+        <button class="rec" data-w="own">${ExpressArt.icon('wallets')}<div><b>Set up my own money</b><small>Follow a guided setup in 5–8 minutes.</small></div></button>
+        <button data-w="demo">${ExpressArt.icon('train')}<div><b>Explore with demo data first</b><small>Try sample accounts and payments.</small></div></button>
       </div>
       <p class="muted" style="text-align:center;margin-top:12px;font-size:12px">🔒 Your data stays in this browser. Nothing is uploaded.</p>`, (b) => {
       b.querySelector('[data-w="own"]').onclick = () => { ob().welcome = false; save(); UI.closeModal(); start('profile'); };

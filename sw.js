@@ -1,12 +1,13 @@
 /* PesoPath — service worker (offline app shell) */
-const VERSION = '1.2.5';
+const VERSION = '1.3.0';
 const CACHE = `pesopath-${VERSION}`;
 
 const SHELL = [
   './',
   './index.html',
   // Keep these asset versions in sync with index.html.
-  ...['./css/styles.css', './js/installments.js', './js/store.js', './js/debt.js', './js/ui.js', './js/views.js', './js/guide.js', './js/app.js', './js/mobile-download.js'].map((path) => `${path}?v=${VERSION}`),
+  ...['./css/styles.css', './css/express.css', './js/installments.js', './js/store.js', './js/debt.js', './js/ui.js', './js/express-art.js', './js/views.js', './js/guide.js', './js/app.js', './js/mobile-download.js'].map((path) => `${path}?v=${VERSION}`),
+  './icons/peso.svg',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
