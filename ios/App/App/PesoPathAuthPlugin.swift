@@ -7,7 +7,7 @@ import WebKit
 final class PesoPathAuthPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PesoPathAuthPlugin"
     let jsName = "PesoPathAuth"
-    let pluginMethods = [
+    let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getItem", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setItem", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeItem", returnType: CAPPluginReturnPromise)
