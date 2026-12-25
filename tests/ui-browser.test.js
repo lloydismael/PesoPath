@@ -1,4 +1,4 @@
-// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [express|account|motion|portrait|modal|debt|display|calendar|charts|layout|pwa|downloads] ...
+// Run with Node 22+ and Chrome/Edge: node tests/ui-browser.test.js [express|account|motion|portrait|modal|debt|display|safe-area|calendar|charts|layout|pwa|downloads] ...
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
@@ -1158,6 +1158,32 @@ async function main() {
       const draft = await evaluate(`(() => { document.querySelector('#settingsForm input[name="name"]').value = 'Unsaved synthetic value'; document.querySelector('#iosThemeBtn').click(); return document.querySelector('#settingsForm input[name="name"]').value; })()`);
       assert.strictEqual(draft, 'Unsaved synthetic value');
     });
+    test('safe-area', 'iPhone web header stays tappable below the status bar', async () => {
+      await navigate('ios-browser', 393, 852);
+      await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+      try {
+        async function tap(selector) {
+          const { x, y, width, height } = await evaluate(`document.querySelector('${selector}').getBoundingClientRect().toJSON()`);
+          assert(y >= 59, `${selector} begins at ${y}px inside the 59px status area`);
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+        for (const selector of ['#iosPrivacyBtn', '#iosThemeBtn']) {
+          await tap(selector);
+          await until(`document.querySelector('${selector}').getAttribute('aria-pressed') === 'true'`);
+        }
+        await tap('#quickAdd');
+        await until('UI.isModalOpen()');
+        await evaluate('Promise.all(document.querySelector(".modal").getAnimations().map(a => a.finished)).then(() => true)');
+        await tap('#modalClose');
+        await until('!UI.isModalOpen()');
+        await evaluate('Guide.restart()');
+        await tap('.gd-head button');
+        await until('guideDrawer.hidden');
+      } finally {
+        await send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+      }
+    });
     test('display', 'iOS display controls use accessible state-aware icons', async () => {
       await navigate('ios', 393, 852);
       const state = await evaluate(`(() => {
@@ -1779,7 +1805,7 @@ async function main() {
       assert(await evaluate(`(() => { const s = PesoPath.Store.get().settings; return s.theme === 'dark' && s.palette === 'classic' && s.accent === 'default'; })()`), 'old preferences must receive defaults without losing dark mode');
       await route('settings');
       await evaluate(`document.querySelector('[data-palette-choice="ember"]').click(); document.querySelector('[data-accent-choice="jade"]').click()`);
-      const upgraded = `caches.has('pesopath-1.3.0').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
+      const upgraded = `caches.has('pesopath-1.3.1').then(async (found) => found && !(await caches.has('pesopath-legacy-fixture')))`;
       for (let i = 0; i < 100 && !await evaluate(upgraded); i++) await wait(50);
       assert(await evaluate(upgraded), 'the new worker must activate');
       await send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(navigator, 'onLine', { value: false })" });

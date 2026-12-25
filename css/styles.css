@@ -313,7 +313,10 @@ body.modal-open .guide-next, body.modal-open .spot-layer { display: none; }
 @media (max-width: 780px) {
   .app { grid-template-columns: 1fr; }
   .sidebar { display: none; }
-  .main { padding: 16px 14px 90px; }
+  .main { padding: calc(16px + env(safe-area-inset-top, 0px)) 14px 90px; }
+  .gd-head { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+  .modal-backdrop { padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .modal { max-height: min(92vh, calc(100dvh - 32px - env(safe-area-inset-top, 0px))); }
   .btn, .icon-btn, .tab, .chart-data summary, input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { min-height: 44px; }
   .icon-btn, .category-edit { min-width: 44px; }
   .category-edit { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; }

@@ -17,9 +17,9 @@ async function main() {
       location: { origin: 'https://example.test', href: 'https://example.test/sw.js' },
     },
     caches: {
-      keys: async () => ['pesopath-1.2.7', 'pesopath-1.3.0', 'another-app-cache'],
+      keys: async () => ['pesopath-1.2.7', 'pesopath-1.3.1', 'another-app-cache'],
       delete: async (key) => { deleted.push(key); },
-      open: async (key) => { assert.strictEqual(key, 'pesopath-1.3.0'); return current; },
+      open: async (key) => { assert.strictEqual(key, 'pesopath-1.3.1'); return current; },
       match: async () => 'unrelated stale response',
     },
     fetch: async () => { if (!network) throw new Error('offline'); return network; },
@@ -37,7 +37,7 @@ async function main() {
     handlers.fetch({ request, respondWith: (promise) => { response = promise; } });
     return response;
   };
-  assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'no-cors', url: 'https://example.test/js/ui.js?v=1.3.0' }), 'current asset', 'assets must come from the current app cache');
+  assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'no-cors', url: 'https://example.test/js/ui.js?v=1.3.1' }), 'current asset', 'assets must come from the current app cache');
   assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'navigate', url: 'https://example.test/' }), 'current shell', 'offline navigation must use the current app shell');
   assert.strictEqual(await fetchRequest({ method: 'GET', mode: 'navigate', url: 'https://example.test/index.html#/settings' }), 'current shell', 'offline hash routes must also use the current app shell');
   for (const url of ['https://example.test/downloads/PesoPath.apk', 'https://example.test/app/downloads/PesoPath-unsigned.ipa?v=1']) {
@@ -53,7 +53,7 @@ async function main() {
     ['https://example.test/?code=synthetic', 'navigate'],
     ['https://example.test/index.html?error_description=cancelled', 'navigate'],
     ['https://example.test/private/records', 'cors'],
-    ['https://example.test/js/ui.js?v=1.3.0', 'cors', new Headers({ Authorization: 'test' })],
+    ['https://example.test/js/ui.js?v=1.3.1', 'cors', new Headers({ Authorization: 'test' })],
     ['https://example.test/js/ui.js?access_token=synthetic', 'cors'],
   ]) {
     assert.strictEqual(await fetchRequest({ method: 'GET', mode, url, headers }), undefined, 'auth and non-shell responses must bypass the worker');
@@ -68,7 +68,7 @@ async function main() {
   const shell = vm.runInContext('SHELL', context);
   assert(assets.length > 0, 'application assets must be present');
   for (const asset of assets) {
-    assert.match(asset, /\?v=1\.3\.0$/, `${asset} must bypass the previous version's cache`);
+    assert.match(asset, /\?v=1\.3\.1$/, `${asset} must bypass the previous version's cache`);
     assert(shell.includes(`./${asset}`), `${asset} must be precached for offline use`);
   }
   console.log('Service worker cache test passed');

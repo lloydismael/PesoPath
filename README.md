@@ -29,7 +29,7 @@ For packaged builds, set `PESOPATH_SUPABASE_URL` and `PESOPATH_SUPABASE_PUBLISHA
 ### Using the tracker
 The Express home screen combines the remaining budget and quick expense actions with the detailed financial overview. Use **Settings ? Appearance** to choose a palette, accent and Auto, Glass or Solid surfaces. Glass falls back to Solid when unavailable. Reduce motion disables transitions without changing navigation.
 Tap the month in the header to choose a month and year, or use the arrows to move one month at a time. The picker also has a **This month** shortcut.
-On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance.
+On iPhone, use the eye icon to hide or show amounts and the moon/sun icon to switch appearance. The Home Screen web app keeps these controls, guide headers and dialogs below the status bar. After a web update, open the app online, then close and reopen it to load the refreshed offline version.
 Form dialogs scroll vertically only. Fields fill the available width on phones, and paired fields share the row evenly on wider screens.
 
 ### Press F5 to run & debug

@@ -1,5 +1,5 @@
 /* PesoPath — service worker (offline app shell) */
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const CACHE = `pesopath-${VERSION}`;
 const root = new URL('./', self.location.href).href;
 const index = new URL('./index.html', root).href;
